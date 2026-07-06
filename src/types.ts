@@ -1,0 +1,154 @@
+export interface UserProfile {
+  name: string;
+  phone: string;
+  businessName: string;
+  email: string;
+  imageUrl: string;
+  pinCode: string;
+  isPremium: boolean;
+  isAdmin?: boolean;
+  language: 'BN' | 'EN';
+  darkMode: boolean;
+}
+
+export interface SummaryData {
+  totalDeyna: number; // দেনা
+  totalPawna: number; // পাওনা
+  totalSavings: number; // সঞ্চয়
+  cashIn: number;
+  cashOut: number;
+  totalBalance: number;
+  currentMonthBalance: number;
+  lastMonthBalance: number;
+  totalBuy?: number; // কেনা
+  totalSell?: number; // বেচা
+}
+
+export interface Note {
+  id: string;
+  title: string;
+  content: string;
+  date: string;
+  folder?: string;
+}
+
+export interface BankAccount {
+  id: string;
+  name: string; // যেমন: জনতা ব্যাংক
+  accountNumber: string;
+  address: string;
+  balance: number;
+}
+
+export interface Transaction {
+  id: string;
+  description: string;
+  amount: number;
+  type: 'INCOME' | 'EXPENSE';
+  date: string; // DD/MM/YYYY
+  category: string;
+}
+
+export interface BuySellRecord {
+  id: string;
+  itemName: string;
+  amount: number;
+  type: 'BUY' | 'SELL';
+  date: string; // DD/MM/YYYY
+  quantity: string;
+}
+
+export interface DebtorCreditor {
+  id: string;
+  userId: string;
+  name: string;
+  phone: string;
+  address: string;
+  imageUrl?: string;
+  relation?: string; // সম্পর্ক
+  pawna: number; // আমরা পাবো
+  deyna: number; // আমরা দেবো
+  payments: { date: string; amount: number; description: string }[];
+}
+
+export interface Budget {
+  id: string;
+  category: string;
+  limit: number;
+  spent: number;
+}
+
+export interface Alarm {
+  id: string;
+  time: string;
+  note: string;
+  enabled: boolean;
+  repeat: string[]; // ['Sat', 'Sun', etc.]
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  completed: boolean;
+  quantity?: string;
+  price?: number;
+}
+
+export interface RentRecord {
+  id: string;
+  month: string; // e.g. "জানুয়ারি ২০২৬"
+  paidAmount: number;
+  dueAmount: number;
+  advanceAmount: number;
+  paymentDate: string;
+  note: string;
+}
+
+export interface ElectricityBill {
+  id: string;
+  month: string; // e.g. "জানুয়ারি ২০২৬"
+  amount: number;
+  paymentDate: string;
+  isPaid: boolean;
+  prevReading?: number;
+  currReading?: number;
+  unitRate?: number;
+  otherCharges?: number;
+  isSubMeter?: boolean;
+}
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string; // e.g. "টি", "কেজি"
+  costPrice: number;
+  sellPrice: number;
+  dateAdded: string;
+}
+
+export interface Banner {
+  id: string;
+  title: string;
+  subtitle: string;
+  imageBg: string; // Gradient description
+  imageUrl?: string; // New field for banner image
+  createdAt?: number;
+}
+
+export type ActiveScreen =
+  | 'HOME'
+  | 'DEYNA_PAWNA'
+  | 'BUDGET'
+  | 'SAVINGS'
+  | 'INCOME_EXPENSE'
+  | 'FARDD'
+  | 'NOTEBOOK'
+  | 'MARKET_CALC'
+  | 'ALARM'
+  | 'CALCULATOR'
+  | 'BUY_SELL'
+  | 'SETTINGS'
+  | 'PROFILE'
+  | 'ADMIN'
+  | 'SHOP_BUSINESS';

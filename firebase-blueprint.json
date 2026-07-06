@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "businessName": { "type": "string" },
+        "email": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "isPremium": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["BN", "EN"] },
+        "darkMode": { "type": "boolean" }
+      },
+      "required": ["name", "email"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "User notes or memos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "date": { "type": "string" },
+        "folder": { "type": "string" }
+      },
+      "required": ["id", "title", "content", "date"]
+    },
+    "BankAccount": {
+      "title": "Bank Account",
+      "description": "Savings or bank account information",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "address": { "type": "string" },
+        "balance": { "type": "number" }
+      },
+      "required": ["id", "name", "accountNumber", "balance"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Cashbook income or expense transactions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "date": { "type": "string" },
+        "category": { "type": "string" }
+      },
+      "required": ["id", "description", "amount", "type", "date", "category"]
+    },
+    "BuySellRecord": {
+      "title": "Buy/Sell Record",
+      "description": "Shop buy and sell records log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "itemName": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["BUY", "SELL"] },
+        "date": { "type": "string" },
+        "quantity": { "type": "string" }
+      },
+      "required": ["id", "itemName", "amount", "type", "date"]
+    },
+    "DebtorCreditor": {
+      "title": "Debtor/Creditor",
+      "description": "Deyna Pawna (debtor/creditor) details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "relation": { "type": "string" },
+        "pawna": { "type": "number" },
+        "deyna": { "type": "number" },
+        "payments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": { "type": "string" },
+              "amount": { "type": "number" },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      },
+      "required": ["id", "name", "pawna", "deyna"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Category expense budget limit tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "category": { "type": "string" },
+        "limit": { "type": "number" },
+        "spent": { "type": "number" }
+      },
+      "required": ["id", "category", "limit", "spent"]
+    },
+    "Alarm": {
+      "title": "Alarm",
+      "description": "Alarms and daily alerts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "time": { "type": "string" },
+        "note": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "repeat": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["id", "time", "note", "enabled"]
+    },
+    "ChecklistItem": {
+      "title": "Checklist Item",
+      "description": "Shopping lists and checklists",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "quantity": { "type": "string" },
+        "price": { "type": "number" }
+      },
+      "required": ["id", "text", "completed"]
+    },
+    "RentRecord": {
+      "title": "Rent Record",
+      "description": "Flat/shop rental payment ledger",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "month": { "type": "string" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "advanceAmount": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "note": { "type": "string" }
+      },
+      "required": ["id", "month", "paidAmount", "dueAmount"]
+    },
+    "ElectricityBill": {
+      "title": "Electricity Bill",
+      "description": "Utility/Electricity bills tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "month": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "isPaid": { "type": "boolean" },
+        "prevReading": { "type": "number" },
+        "currReading": { "type": "number" },
+        "unitRate": { "type": "number" },
+        "otherCharges": { "type": "number" },
+        "isSubMeter": { "type": "boolean" }
+      },
+      "required": ["id", "month", "amount", "isPaid"]
+    },
+    "InventoryItem": {
+      "title": "Inventory Item",
+      "description": "Shop inventory stock items",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "costPrice": { "type": "number" },
+        "sellPrice": { "type": "number" },
+        "dateAdded": { "type": "string" }
+      },
+      "required": ["id", "name", "quantity", "unit", "costPrice", "sellPrice"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile document"
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": "Note",
+      "description": "User notes collection"
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Income/expense transaction records"
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": "BankAccount",
+      "description": "Savings and bank accounts"
+    },
+    "/users/{userId}/debts/{debtId}": {
+      "schema": "DebtorCreditor",
+      "description": "Debtor and creditor records"
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": "Budget",
+      "description": "Category-wise expense budgets"
+    },
+    "/users/{userId}/alarms/{alarmId}": {
+      "schema": "Alarm",
+      "description": "Daily alarms and reminders"
+    },
+    "/users/{userId}/checklist/{checklistId}": {
+      "schema": "ChecklistItem",
+      "description": "Personal checklists or to-do lists"
+    },
+    "/users/{userId}/rent_payments/{rentId}": {
+      "schema": "RentRecord",
+      "description": "Rental payment history records"
+    },
+    "/users/{userId}/utility_bills/{billId}": {
+      "schema": "ElectricityBill",
+      "description": "Utility and electricity bills tracker"
+    },
+    "/users/{userId}/inventory_stocks/{stockId}": {
+      "schema": "InventoryItem",
+      "description": "Inventory stock items tracker"
+    },
+    "/users/{userId}/buy_sell_records/{recordId}": {
+      "schema": "BuySellRecord",
+      "description": "Shop buy and sell transactions log"
+    }
+  }
+}

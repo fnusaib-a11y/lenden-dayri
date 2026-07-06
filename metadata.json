@@ -1,0 +1,8 @@
+{
+  "name": "লেনদেন ডায়েরী",
+  "description": "লেনদেন ডায়েরী - A premium and interactive Bengali finance and business management application designed with a high-fidelity mobile emulator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

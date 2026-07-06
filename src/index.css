@@ -1,0 +1,42 @@
+@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Hind Siliguri', 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  
+  --color-primary-green: #25A55B;
+  --color-dark-green: #1F884B;
+  --color-light-green: #E8F6EE;
+  --color-accent-amber: #F5A623;
+  --color-accent-red: #E05C5C;
+}
+
+/* Custom background animation and global styling */
+body {
+  background-color: #f3f4f6;
+  color: #1e293b;
+  font-family: var(--font-sans);
+}
+
+/* Scrollbar tweaks */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@layer utilities {
+  .emulator-shadow {
+    box-shadow: 0 25px 50px -12px rgba(37, 165, 91, 0.15);
+  }
+}

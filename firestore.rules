@@ -1,0 +1,285 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // GLOBAL PRIMITIVES & HELPERS
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Allow any authenticated owner to read/write their own subcollections.
+    // Standard phone-based and email accounts do not require email verification.
+    function isVerifiedOwner(userId) {
+      return isOwner(userId);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // 1. User Profile Validation Helper
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['name', 'email'])
+        && data.keys().size() <= 11
+        && data.name is string && data.name.size() <= 100
+        && data.email is string && data.email.size() <= 100
+        && (!data.keys().hasAny(['phone']) || (data.phone is string && data.phone.size() <= 30))
+        && (!data.keys().hasAny(['businessName']) || (data.businessName is string && data.businessName.size() <= 100))
+        && (!data.keys().hasAny(['imageUrl']) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!data.keys().hasAny(['pinCode']) || (data.pinCode is string && data.pinCode.size() <= 20))
+        && (!data.keys().hasAny(['isPremium']) || data.isPremium is bool)
+        && (!data.keys().hasAny(['isAdmin']) || data.isAdmin is bool)
+        && (!data.keys().hasAny(['language']) || (data.language is string && (data.language == 'BN' || data.language == 'EN')))
+        && (!data.keys().hasAny(['darkMode']) || data.darkMode is bool);
+    }
+
+    // 2. Note Validation Helper
+    function isValidNote(data) {
+      return data.keys().hasAll(['id', 'title', 'content', 'date'])
+        && data.keys().size() <= 5
+        && data.id is string && data.id.size() <= 128
+        && data.title is string && data.title.size() <= 150
+        && data.content is string && data.content.size() <= 10000
+        && data.date is string && data.date.size() <= 30
+        && (!data.keys().hasAny(['folder']) || (data.folder is string && data.folder.size() <= 100));
+    }
+
+    // 3. Bank Account Validation Helper
+    function isValidBankAccount(data) {
+      return data.keys().hasAll(['id', 'name', 'accountNumber', 'balance'])
+        && data.keys().size() <= 5
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 150
+        && data.accountNumber is string && data.accountNumber.size() <= 50
+        && data.balance is number
+        && (!data.keys().hasAny(['address']) || (data.address is string && data.address.size() <= 200));
+    }
+
+    // 4. Transaction Validation Helper
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['id', 'description', 'amount', 'type', 'date', 'category'])
+        && data.keys().size() == 6
+        && data.id is string && data.id.size() <= 128
+        && data.description is string && data.description.size() <= 250
+        && data.amount is number
+        && data.type is string && (data.type == 'INCOME' || data.type == 'EXPENSE')
+        && data.date is string && data.date.size() <= 30
+        && data.category is string && data.category.size() <= 100;
+    }
+
+    // 5. Buy/Sell Record Validation Helper
+    function isValidBuySellRecord(data) {
+      return data.keys().hasAll(['id', 'itemName', 'amount', 'type', 'date'])
+        && data.keys().size() <= 6
+        && data.id is string && data.id.size() <= 128
+        && data.itemName is string && data.itemName.size() <= 150
+        && data.amount is number
+        && data.type is string && (data.type == 'BUY' || data.type == 'SELL')
+        && data.date is string && data.date.size() <= 30
+        && (!data.keys().hasAny(['quantity']) || (data.quantity is string && data.quantity.size() <= 50));
+    }
+
+    // 6. Debtor/Creditor Validation Helper
+    function isValidDebtorCreditor(data) {
+      return data.keys().hasAll(['id', 'name', 'pawna', 'deyna'])
+        && data.keys().size() <= 11
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 150
+        && data.pawna is number
+        && data.deyna is number
+        && (!data.keys().hasAny(['userId']) || (data.userId is string && data.userId.size() <= 128))
+        && (!data.keys().hasAny(['phone']) || (data.phone is string && data.phone.size() <= 30))
+        && (!data.keys().hasAny(['address']) || (data.address is string && data.address.size() <= 200))
+        && (!data.keys().hasAny(['imageUrl']) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!data.keys().hasAny(['relation']) || (data.relation is string && data.relation.size() <= 100))
+        && (!data.keys().hasAny(['payments']) || data.payments is list);
+    }
+
+    // 7. Budget Validation Helper
+    function isValidBudget(data) {
+      return data.keys().hasAll(['id', 'category', 'limit', 'spent'])
+        && data.keys().size() == 4
+        && data.id is string && data.id.size() <= 128
+        && data.category is string && data.category.size() <= 100
+        && data.limit is number
+        && data.spent is number;
+    }
+
+    // 8. Alarm Validation Helper
+    function isValidAlarm(data) {
+      return data.keys().hasAll(['id', 'time', 'note', 'enabled'])
+        && data.keys().size() <= 5
+        && data.id is string && data.id.size() <= 128
+        && data.time is string && data.time.size() <= 30
+        && data.note is string && data.note.size() <= 250
+        && data.enabled is bool
+        && (!data.keys().hasAny(['repeat']) || data.repeat is list);
+    }
+
+    // 9. Checklist Item Validation Helper
+    function isValidChecklistItem(data) {
+      return data.keys().hasAll(['id', 'text', 'completed'])
+        && data.keys().size() <= 5
+        && data.id is string && data.id.size() <= 128
+        && data.text is string && data.text.size() <= 250
+        && data.completed is bool
+        && (!data.keys().hasAny(['quantity']) || (data.quantity is string && data.quantity.size() <= 50))
+        && (!data.keys().hasAny(['price']) || data.price is number);
+    }
+
+    // 10. Rent Record Validation Helper
+    function isValidRentRecord(data) {
+      return data.keys().hasAll(['id', 'month', 'paidAmount', 'dueAmount'])
+        && data.keys().size() <= 7
+        && data.id is string && data.id.size() <= 128
+        && data.month is string && data.month.size() <= 50
+        && data.paidAmount is number
+        && data.dueAmount is number
+        && (!data.keys().hasAny(['advanceAmount']) || data.advanceAmount is number)
+        && (!data.keys().hasAny(['paymentDate']) || (data.paymentDate is string && data.paymentDate.size() <= 30))
+        && (!data.keys().hasAny(['note']) || (data.note is string && data.note.size() <= 250));
+    }
+
+    // 11. Electricity Bill Validation Helper
+    function isValidElectricityBill(data) {
+      return data.keys().hasAll(['id', 'month', 'amount', 'isPaid'])
+        && data.keys().size() <= 10
+        && data.id is string && data.id.size() <= 128
+        && data.month is string && data.month.size() <= 50
+        && data.amount is number
+        && data.isPaid is bool
+        && (!data.keys().hasAny(['paymentDate']) || (data.paymentDate is string && data.paymentDate.size() <= 30))
+        && (!data.keys().hasAny(['prevReading']) || data.prevReading is number)
+        && (!data.keys().hasAny(['currReading']) || data.currReading is number)
+        && (!data.keys().hasAny(['unitRate']) || data.unitRate is number)
+        && (!data.keys().hasAny(['otherCharges']) || data.otherCharges is number)
+        && (!data.keys().hasAny(['isSubMeter']) || data.isSubMeter is bool);
+    }
+
+    // 12. Inventory Item Validation Helper
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['id', 'name', 'quantity', 'unit', 'costPrice', 'sellPrice'])
+        && data.keys().size() <= 7
+        && data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 150
+        && data.quantity is number
+        && data.unit is string && data.unit.size() <= 20
+        && data.costPrice is number
+        && data.sellPrice is number
+        && (!data.keys().hasAny(['dateAdded']) || (data.dateAdded is string && data.dateAdded.size() <= 30));
+    }
+
+    // FIRESTORE PATH RULES
+    match /users/{userId} {
+      allow get: if request.auth != null && (
+        request.auth.uid == userId || 
+        request.auth.token.email == "fnusaib@gmail.com" || 
+        request.auth.token.email == "rupshamediacenter@gmail.com" ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         "isAdmin" in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true)
+      );
+      allow list: if request.auth != null && (
+        request.auth.token.email == "fnusaib@gmail.com" || 
+        request.auth.token.email == "rupshamediacenter@gmail.com" ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         "isAdmin" in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true)
+      );
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update, delete: if request.auth != null && (
+        request.auth.uid == userId || 
+        request.auth.token.email == "fnusaib@gmail.com" || 
+        request.auth.token.email == "rupshamediacenter@gmail.com" ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         "isAdmin" in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true)
+      );
+
+      // --- SUB-COLLECTIONS ---
+
+      // Notes
+      match /notes/{noteId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Transactions
+      match /transactions/{transactionId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Accounts (Savings bank accounts)
+      match /accounts/{accountId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Debts (Deyna pawna)
+      match /debts/{debtId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Budgets
+      match /budgets/{budgetId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Alarms
+      match /alarms/{alarmId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Checklist (ToDo/Fardd list)
+      match /checklist/{checklistId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Rent payments history
+      match /rent_payments/{rentId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Utility / electricity bills
+      match /utility_bills/{billId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Inventory Stocks
+      match /inventory_stocks/{stockId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Shop Buy/Sell records log
+      match /buy_sell_records/{recordId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // Slider Images Carousel
+    match /slider_images/{imageId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Promotional Banners
+    match /banners/{bannerId} {
+      allow read, write: if true;
+    }
+  }
+}
