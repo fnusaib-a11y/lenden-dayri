@@ -1,6 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { 
+  initializeFirestore, 
+  persistentLocalCache, 
+  persistentMultipleTabManager,
+  getFirestore
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getAnalytics } from 'firebase/analytics';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -8,9 +13,27 @@ import firebaseConfig from '../firebase-applet-config.json';
 // Initialize Firebase
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = firebaseConfig.firestoreDatabaseId 
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId) 
-  : getFirestore(app);
+
+// Initialize Firestore with persistent offline cache
+let dbInstance;
+try {
+  const cacheSettings = {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager()
+    })
+  };
+  dbInstance = firebaseConfig.firestoreDatabaseId 
+    ? initializeFirestore(app, cacheSettings, firebaseConfig.firestoreDatabaseId) 
+    : initializeFirestore(app, cacheSettings);
+  console.log("Firestore persistent local cache initialized successfully for Offline Mode!");
+} catch (error) {
+  console.warn("Failed to initialize offline persistence, falling back to standard initialization:", error);
+  dbInstance = firebaseConfig.firestoreDatabaseId 
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId) 
+    : getFirestore(app);
+}
+
+export const db = dbInstance;
 export const storage = getStorage(app);
 export const analytics = getAnalytics(app);
 

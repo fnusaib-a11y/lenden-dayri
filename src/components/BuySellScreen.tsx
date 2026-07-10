@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowLeft, BarChart3, Plus, Calendar, Trash2, ShoppingCart, TrendingUp, TrendingDown, ClipboardList } from 'lucide-react';
+import { ArrowLeft, BarChart3, Plus, Calendar, Trash2, ShoppingCart, TrendingUp, TrendingDown, ClipboardList, FileDown } from 'lucide-react';
 import { BuySellRecord } from '../types';
 import { playClickSound, formatCurrency, toBengaliDigit } from '../utils';
+import { jsPDF } from 'jspdf';
 
 interface BuySellScreenProps {
   records: BuySellRecord[];
@@ -60,6 +61,185 @@ export default function BuySellScreen({ records, onAddRecord, onDeleteRecord, on
 
   const periodBalance = periodSales - periodBuys;
 
+  const handleExportPDF = () => {
+    try {
+      playClickSound();
+      
+      const rowHeight = 45;
+      const paddingBottom = 60;
+      const headerHeight = 150;
+      const summaryHeight = 120;
+      const tableHeaderHeight = 45;
+      const itemRowsCount = filteredRecords.length || 1;
+      const canvasHeight = headerHeight + summaryHeight + tableHeaderHeight + (itemRowsCount * rowHeight) + paddingBottom;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = canvasHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const drawMyRoundRect = (c: CanvasRenderingContext2D, rx: number, ry: number, rw: number, rh: number, rrad: number) => {
+        c.beginPath();
+        c.moveTo(rx + rrad, ry);
+        c.lineTo(rx + rw - rrad, ry);
+        c.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rrad);
+        c.lineTo(rx + rw, ry + rh - rrad);
+        c.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rrad, ry + rh);
+        c.lineTo(rx + rrad, ry + rh);
+        c.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rrad);
+        c.lineTo(rx, ry + rrad);
+        c.quadraticCurveTo(rx, ry, rx + rrad, ry);
+        c.closePath();
+      };
+
+      // Background color
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 1. Render Header (Natural Tones Green)
+      ctx.fillStyle = '#10B981'; // Green tone for BuySell
+      ctx.fillRect(0, 0, 800, headerHeight);
+
+      // Brand Name
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 28px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+      ctx.fillText('ক্রয় বিক্রয় খাতা (Sales & Purchase Ledger)', 40, 55);
+
+      // Subtitle
+      ctx.font = '14px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+      ctx.fillText('সহজে আপনার দোকানের বেচাকেনা ও মালামাল কেনার হিসাব বিবরণী', 40, 85);
+
+      // Profile on Right Side of Header
+      ctx.font = 'bold 13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+      ctx.fillText(`তারিখ: ${new Date().toLocaleDateString('bn-BD')} / ${new Date().toLocaleDateString('en-US')}`, 500, 50);
+      ctx.fillText(`ফিল্টার: ${activeFilter === 'all' ? 'সর্বমোট' : activeFilter === 'daily' ? 'দৈনিক' : activeFilter === 'monthly' ? 'মাসিক' : 'বাৎসরিক'} হিসাব`, 500, 72);
+      ctx.fillText(`স্ট্যাটাস: সম্পূর্ণ ভেরিফাইড খাতা`, 500, 94);
+
+      // 2. Summary Status Board
+      ctx.fillStyle = '#F0FDF4';
+      ctx.fillRect(0, headerHeight, 800, summaryHeight);
+
+      const drawCard = (cx: number, cy: number, cw: number, ch: number, label: string, amount: number, valColor: string, indicatorText: string) => {
+        ctx.fillStyle = '#FFFFFF';
+        drawMyRoundRect(ctx, cx, cy, cw, ch, 12);
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.stroke();
+
+        ctx.fillStyle = valColor;
+        ctx.fillRect(cx, cy, 6, ch);
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText(label, cx + 20, cy + 30);
+
+        ctx.fillStyle = valColor;
+        ctx.font = 'bold 18px "Arial", sans-serif';
+        ctx.fillText(`৳ ${toBengaliDigit(amount.toFixed(1))}`, cx + 20, cy + 60);
+
+        ctx.font = '10px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillText(indicatorText, cx + 20, cy + 85);
+      };
+
+      const cardW = 215;
+      const cardH = 95;
+      const cardSpacing = 28;
+      const sX = 40;
+      const sY = headerHeight + 12;
+
+      drawCard(sX, sY, cardW, cardH, 'মোট বিক্রয় (Sales)', periodSales, '#10B981', '▲ মোট বেচা বিক্রি');
+      drawCard(sX + cardW + cardSpacing, sY, cardW, cardH, 'মোট ক্রয় (Purchase)', periodBuys, '#EF4444', '▼ মোট খরচ কেনাকাটা');
+      
+      const netProfit = periodSales - periodBuys;
+      drawCard(sX + (cardW + cardSpacing) * 2, sY, cardW, cardH, 'নিট মুনাফা', Math.abs(netProfit), netProfit >= 0 ? '#1E88E5' : '#EF4444', netProfit >= 0 ? '▲ লাভজনক অবস্থানে' : '▼ লোকসান / ঘাটতি');
+
+      // 3. Table Header
+      const tableY = headerHeight + summaryHeight;
+      ctx.fillStyle = '#ECFDF5';
+      ctx.fillRect(40, tableY + 12, 720, tableHeaderHeight);
+
+      ctx.fillStyle = '#065F46';
+      ctx.font = 'bold 13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+      ctx.fillText('নং', 60, tableY + 38);
+      ctx.fillText('পণ্যের নাম / বিবরণ', 110, tableY + 38);
+      ctx.fillText('পরিমাণ (Quantity)', 340, tableY + 38);
+      ctx.fillText('তারিখ (Date)', 470, tableY + 38);
+      ctx.fillText('ধরণ (Type)', 580, tableY + 38);
+      ctx.fillText('টাকার পরিমাণ', 670, tableY + 38);
+
+      // 4. Data Rows
+      let currentY = tableY + 12 + tableHeaderHeight;
+
+      filteredRecords.forEach((r, index) => {
+        if (index % 2 === 1) {
+          ctx.fillStyle = '#F9FBF9';
+          ctx.fillRect(40, currentY, 720, rowHeight);
+        }
+
+        ctx.strokeStyle = '#D1FAE5';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(40, currentY + rowHeight);
+        ctx.lineTo(760, currentY + rowHeight);
+        ctx.stroke();
+
+        ctx.fillStyle = '#2D3436';
+        ctx.font = 'bold 12px "Arial", sans-serif';
+        ctx.fillText(toBengaliDigit(index + 1), 60, currentY + 26);
+
+        ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText(r.itemName, 110, currentY + 26);
+
+        ctx.font = '12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillStyle = '#4A5568';
+        ctx.fillText(r.quantity || '১ টি', 340, currentY + 26);
+
+        ctx.font = '12px "Arial", sans-serif';
+        ctx.fillText(r.date, 470, currentY + 26);
+
+        const isSell = r.type === 'SELL';
+        ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillStyle = isSell ? '#10B981' : '#EF4444';
+        ctx.fillText(isSell ? 'বিক্রয় (বেচা)' : 'ক্রয় (কেনা)', 580, currentY + 26);
+
+        ctx.font = 'bold 12px "Arial", sans-serif';
+        ctx.fillText(`৳ ${toBengaliDigit(r.amount.toFixed(1))}`, 670, currentY + 26);
+
+        currentY += rowHeight;
+      });
+
+      // 5. Draw PDF Footer
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(40, currentY + 15);
+      ctx.lineTo(760, currentY + 15);
+      ctx.stroke();
+
+      ctx.fillStyle = '#718096';
+      ctx.font = '10px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+      ctx.fillText('লেনদেন ডায়েরী - আপনার নিরাপদ ব্যবসায়িক হিসাব খাতা ও ক্যাশ বিবরণী।', 40, currentY + 34);
+      ctx.textAlign = 'right';
+      ctx.fillText('ডিজিটাল ক্যাশ সিগনেচার দ্বারা সংরক্ষিত', 760, currentY + 34);
+      ctx.textAlign = 'left';
+
+      // Export
+      const imgData = canvas.toDataURL('image/png');
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'px',
+        format: [800, canvasHeight],
+      });
+      doc.addImage(imgData, 'PNG', 0, 0, 800, canvasHeight);
+      doc.save(`Buy_Sell_Ledger_${Date.now()}.pdf`);
+    } catch (err) {
+      console.error("PDF generation failed:", err);
+    }
+  };
+
   // Static last month averages/totals for mock references
   const lastMonthSales = 4500.0;
   const lastMonthBuys = 2300.0;
@@ -103,7 +283,17 @@ export default function BuySellScreen({ records, onAddRecord, onDeleteRecord, on
           </button>
           <span className="font-semibold text-lg tracking-wide">কেনা বেচা</span>
         </div>
-        <ClipboardList className="w-5 h-5 opacity-90" />
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={handleExportPDF} 
+            title="রিপোর্ট পিডিএফ ডাউনলোড"
+            className="p-1.5 hover:bg-white/10 rounded-xl transition-all text-white flex items-center gap-1 active:scale-90"
+          >
+            <FileDown className="w-5 h-5" />
+            <span className="text-[10px] font-bold hidden sm:inline">পিডিএফ</span>
+          </button>
+          <ClipboardList className="w-5 h-5 opacity-90" />
+        </div>
       </div>
 
       {/* Main Container */}

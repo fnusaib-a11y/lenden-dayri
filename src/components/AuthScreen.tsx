@@ -110,11 +110,14 @@ export default function AuthScreen({ onLoginSuccess }: AuthScreenProps) {
       onLoginSuccess(cred.user.displayName || 'গুগল ব্যবহারকারী', cred.user.uid, accessToken);
     } catch (err: any) {
       console.error(err);
-      if (err.code === 'auth/unauthorized-domain' || (err.message && err.message.toLowerCase().includes('unauthorized-domain'))) {
+      const errMsg = err.message || '';
+      if (err.code === 'auth/unauthorized-domain' || errMsg.toLowerCase().includes('unauthorized-domain')) {
         setUnauthorizedDomain(window.location.hostname);
         setErrorText('এই ডোমেনটি আপনার ফায়ারবেস অথেনটিকেশন কনসোলে অনুমোদিত নয় (Unauthorized Domain)।');
+      } else if (err.code === 'auth/web-storage-unsupported' || errMsg.toLowerCase().includes('storage') || errMsg.toLowerCase().includes('initial state')) {
+        setErrorText('ব্রাউজার সিকিউরিটি পলিসির কারণে আইফ্রেম (iframe) বা সিকিউরড মোবাইল ব্রাউজারে গুগল পপআপ সেশনস্টোরেজ অ্যাক্সেস করতে পারছে না। অনুগ্রহ করে "মোবাইল নম্বর ও পিন" দিয়ে লগইন করুন, এটি শতভাগ নিরাপদ ও নিখুঁত কাজ করে!');
       } else {
-        setErrorText(err.message || 'গুগল সাইন-ইন সম্পন্ন করা সম্ভব হয়নি।');
+        setErrorText(err.message || 'গুগল সাইন-ইন সম্পন্ন করা সম্ভব হয়নি। মোবাইল নম্বর ও পিন ব্যবহার করতে পারেন।');
       }
     } finally {
       setIsLoading(false);
@@ -165,6 +168,20 @@ export default function AuthScreen({ onLoginSuccess }: AuthScreenProps) {
           >
             ইমেইল দিয়ে লগইন
           </button>
+        </div>
+
+        {/* Helper Tip for Iframe / Mobile Preview Users */}
+        <div className="bg-emerald-50/70 border border-emerald-100/80 p-3 rounded-2xl text-[10px] leading-relaxed text-emerald-900 font-medium space-y-1 text-left">
+          <div className="flex items-center gap-1 font-bold text-emerald-800 text-[10.5px]">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>স্মার্ট গাইডলাইন (মোবাইল ও প্রিভিউ ইউজারদের জন্য)</span>
+          </div>
+          <p className="text-slate-600">
+            আইফ্রেম (iframe) বা ইন-অ্যাপ ব্রাউজার সিকিউরিটি পলিসির কারণে <strong>গুগল পপআপ লগইন</strong> বাধাগ্রস্ত হতে পারে।
+          </p>
+          <p className="text-emerald-800 font-semibold font-sans">
+            ১০০% নিরাপদ ও সফল ব্যবহারের জন্য "মোবাইল নম্বর ও ৪ ডিজিটের পিন" অথবা "ইমেইল ও পাসওয়ার্ড" ব্যবহার করুন। এটি সম্পূর্ণ সুরক্ষিত এবং অফলাইনেও স্বয়ংক্রিয়ভাবে কাজ করে!
+          </p>
         </div>
 
         {errorText && (

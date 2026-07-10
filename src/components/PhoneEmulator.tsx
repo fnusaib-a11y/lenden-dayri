@@ -743,7 +743,7 @@ export default function PhoneEmulator({
     }
   };
 
-  const handleAddDebtor = async (name: string, phone: string, address: string, imageUrl: string, pawna: number, deyna: number) => {
+  const handleAddDebtor = async (name: string, phone: string, address: string, imageUrl: string, pawna: number, deyna: number, relation?: string) => {
     const newDebtor: DebtorCreditor = {
       id: 'debtor_' + Date.now(),
       userId: userId || 'unknown',
@@ -751,6 +751,7 @@ export default function PhoneEmulator({
       phone,
       address,
       imageUrl,
+      relation,
       pawna,
       deyna,
       payments: []

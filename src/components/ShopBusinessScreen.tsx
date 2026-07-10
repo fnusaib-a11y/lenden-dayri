@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { 
   ArrowLeft, Store, Coins, Trash2, Plus, Calendar, DollarSign, 
-  CheckCircle, AlertCircle, Package, TrendingUp, TrendingDown, ClipboardList, Zap 
+  CheckCircle, AlertCircle, Package, TrendingUp, TrendingDown, ClipboardList, Zap, FileDown 
 } from 'lucide-react';
 import { RentRecord, ElectricityBill, InventoryItem, BuySellRecord } from '../types';
 import { playClickSound, toBengaliDigit } from '../utils';
+import { jsPDF } from 'jspdf';
 
 interface ShopBusinessScreenProps {
   rentRecords: RentRecord[];
@@ -49,6 +50,353 @@ export default function ShopBusinessScreen({
 }: ShopBusinessScreenProps) {
   // Tabs: 'rent' | 'utility' | 'inventory' | 'analytics'
   const [activeTab, setActiveTab] = useState<'rent' | 'utility' | 'inventory' | 'analytics'>('rent');
+
+  const handleExportPDF = () => {
+    try {
+      playClickSound();
+      
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const drawMyRoundRect = (c: CanvasRenderingContext2D, rx: number, ry: number, rw: number, rh: number, rrad: number) => {
+        c.beginPath();
+        c.moveTo(rx + rrad, ry);
+        c.lineTo(rx + rw - rrad, ry);
+        c.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rrad);
+        c.lineTo(rx + rw, ry + rh - rrad);
+        c.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rrad, ry + rh);
+        c.lineTo(rx + rrad, ry + rh);
+        c.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rrad);
+        c.lineTo(rx, ry + rrad);
+        c.quadraticCurveTo(rx, ry, rx + rrad, ry);
+        c.closePath();
+      };
+
+      if (activeTab === 'rent') {
+        const rowHeight = 45;
+        const paddingBottom = 60;
+        const headerHeight = 150;
+        const summaryHeight = 110;
+        const tableHeaderHeight = 45;
+        const itemRowsCount = rentRecords.length || 1;
+        const canvasHeight = headerHeight + summaryHeight + tableHeaderHeight + (itemRowsCount * rowHeight) + paddingBottom;
+        
+        canvas.width = 800;
+        canvas.height = canvasHeight;
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Header
+        ctx.fillStyle = '#0F766E'; // Teal for shop rent
+        ctx.fillRect(0, 0, 800, headerHeight);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 26px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('দোনাক ভাড়া খাতা (Shop Rent Ledger)', 40, 55);
+        ctx.font = '13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('আপনার দোকান ভাড়ার নিয়মিত পেমেন্ট ও বকেয়ার হিসাব বিবরণী', 40, 85);
+
+        ctx.font = 'bold 12px "Arial", sans-serif';
+        ctx.fillText(`তারিখ: ${new Date().toLocaleDateString('bn-BD')} / ${new Date().toLocaleDateString('en-US')}`, 500, 55);
+
+        // Summary
+        ctx.fillStyle = '#F0FDFA';
+        ctx.fillRect(0, headerHeight, 800, summaryHeight);
+        
+        const totalPaid = rentRecords.reduce((sum, r) => sum + r.paidAmount, 0);
+        const totalDue = rentRecords.reduce((sum, r) => sum + r.dueAmount, 0);
+
+        ctx.fillStyle = '#115E59';
+        ctx.font = 'bold 14px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText(`সর্বমোট পরিশোধিত ভাড়া: ৳ ${toBengaliDigit(totalPaid.toFixed(1))}`, 40, headerHeight + 45);
+        ctx.fillStyle = '#991B1B';
+        ctx.fillText(`সর্বমোট বকেয়া ভাড়া: ৳ ${toBengaliDigit(totalDue.toFixed(1))}`, 40, headerHeight + 80);
+
+        // Table Header
+        const tableY = headerHeight + summaryHeight;
+        ctx.fillStyle = '#E6F4F1';
+        ctx.fillRect(40, tableY + 12, 720, tableHeaderHeight);
+
+        ctx.fillStyle = '#115E59';
+        ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('নং', 60, tableY + 38);
+        ctx.fillText('ভাড়ার মাস / বছর', 120, tableY + 38);
+        ctx.fillText('পরিশোধের তারিখ', 320, tableY + 38);
+        ctx.fillText('পরিশোধিত (৳)', 470, tableY + 38);
+        ctx.fillText('বকেয়া (৳)', 590, tableY + 38);
+        ctx.fillText('মন্তব্য', 680, tableY + 38);
+
+        let currentY = tableY + 12 + tableHeaderHeight;
+        rentRecords.forEach((r, index) => {
+          if (index % 2 === 1) {
+            ctx.fillRect(40, currentY, 720, rowHeight);
+          }
+          ctx.strokeStyle = '#CCFBF1';
+          ctx.beginPath();
+          ctx.moveTo(40, currentY + rowHeight);
+          ctx.lineTo(760, currentY + rowHeight);
+          ctx.stroke();
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 12px "Arial", sans-serif';
+          ctx.fillText(toBengaliDigit(index + 1), 60, currentY + 26);
+          ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+          ctx.fillText(r.month, 120, currentY + 26);
+          ctx.font = '11px "Arial", sans-serif';
+          ctx.fillText(r.paymentDate, 320, currentY + 26);
+          ctx.font = 'bold 12px "Arial", sans-serif';
+          ctx.fillStyle = '#0F766E';
+          ctx.fillText(`৳ ${toBengaliDigit(r.paidAmount.toFixed(1))}`, 470, currentY + 26);
+          ctx.fillStyle = r.dueAmount > 0 ? '#EF4444' : '#64748B';
+          ctx.fillText(`৳ ${toBengaliDigit(r.dueAmount.toFixed(1))}`, 590, currentY + 26);
+          ctx.fillStyle = '#475569';
+          ctx.font = '11px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+          ctx.fillText(r.note || '---', 680, currentY + 26);
+
+          currentY += rowHeight;
+        });
+
+        // Footer
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.moveTo(40, currentY + 15);
+        ctx.lineTo(760, currentY + 15);
+        ctx.stroke();
+        ctx.fillStyle = '#64748B';
+        ctx.font = '10px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('লেনদেন ডায়েরী - আপনার বিশ্বস্ত ক্যাশ ও দোকান ভাড়া বিবরণী।', 40, currentY + 32);
+
+        const imgData = canvas.toDataURL('image/png');
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'px', format: [800, canvasHeight] });
+        doc.addImage(imgData, 'PNG', 0, 0, 800, canvasHeight);
+        doc.save(`Shop_Rent_Report_${Date.now()}.pdf`);
+      } 
+      else if (activeTab === 'utility') {
+        const rowHeight = 45;
+        const paddingBottom = 60;
+        const headerHeight = 150;
+        const summaryHeight = 110;
+        const tableHeaderHeight = 45;
+        const itemRowsCount = utilityBills.length || 1;
+        const canvasHeight = headerHeight + summaryHeight + tableHeaderHeight + (itemRowsCount * rowHeight) + paddingBottom;
+
+        canvas.width = 800;
+        canvas.height = canvasHeight;
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Header
+        ctx.fillStyle = '#B45309'; // Amber for electricity
+        ctx.fillRect(0, 0, 800, headerHeight);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 26px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('বিদ্যুৎ ও কারেন্ট বিল খাতা (Utility Bills Ledger)', 40, 55);
+        ctx.font = '13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('আপনার সাব-মিটার রিডিং ও আনুমানিক কারেন্ট বিলের হিসাব বিবরণী', 40, 85);
+
+        // Summary
+        ctx.fillStyle = '#FEF3C7';
+        ctx.fillRect(0, headerHeight, 800, summaryHeight);
+        
+        const totalBill = utilityBills.reduce((sum, b) => sum + b.amount, 0);
+
+        ctx.fillStyle = '#78350F';
+        ctx.font = 'bold 14px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText(`মোট বিদ্যুৎ বিলের পরিমাণ: ৳ ${toBengaliDigit(totalBill.toFixed(1))}`, 40, headerHeight + 50);
+
+        // Table Header
+        const tableY = headerHeight + summaryHeight;
+        ctx.fillStyle = '#FEF3C7';
+        ctx.fillRect(40, tableY + 12, 720, tableHeaderHeight);
+
+        ctx.fillStyle = '#78350F';
+        ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('নং', 60, tableY + 38);
+        ctx.fillText('বিলিং মাস / বছর', 120, tableY + 38);
+        ctx.fillText('পূর্ববর্তী রিডিং', 280, tableY + 38);
+        ctx.fillText('বর্তমান রিডিং', 400, tableY + 38);
+        ctx.fillText('মোট বিল (৳)', 530, tableY + 38);
+        ctx.fillText('অবস্থা (Status)', 660, tableY + 38);
+
+        let currentY = tableY + 12 + tableHeaderHeight;
+        utilityBills.forEach((b, index) => {
+          if (index % 2 === 1) {
+            ctx.fillStyle = '#FFFDF5';
+            ctx.fillRect(40, currentY, 720, rowHeight);
+          }
+          ctx.strokeStyle = '#FDE68A';
+          ctx.beginPath();
+          ctx.moveTo(40, currentY + rowHeight);
+          ctx.lineTo(760, currentY + rowHeight);
+          ctx.stroke();
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 12px "Arial", sans-serif';
+          ctx.fillText(toBengaliDigit(index + 1), 60, currentY + 26);
+          ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+          ctx.fillText(b.month, 120, currentY + 26);
+          ctx.font = '11px "Arial", sans-serif';
+          ctx.fillText(b.prevReading !== undefined ? toBengaliDigit(b.prevReading.toString()) : '---', 280, currentY + 26);
+          ctx.fillText(b.currReading !== undefined ? toBengaliDigit(b.currReading.toString()) : '---', 400, currentY + 26);
+          ctx.font = 'bold 12px "Arial", sans-serif';
+          ctx.fillText(`৳ ${toBengaliDigit(b.amount.toFixed(1))}`, 530, currentY + 26);
+          
+          ctx.font = 'bold 11px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+          ctx.fillStyle = b.isPaid ? '#10B981' : '#EF4444';
+          ctx.fillText(b.isPaid ? 'পরিশোধিত (Paid)' : 'বকেয়া (Unpaid)', 660, currentY + 26);
+
+          currentY += rowHeight;
+        });
+
+        // Export
+        const imgData = canvas.toDataURL('image/png');
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'px', format: [800, canvasHeight] });
+        doc.addImage(imgData, 'PNG', 0, 0, 800, canvasHeight);
+        doc.save(`Utility_Bills_Report_${Date.now()}.pdf`);
+      } 
+      else if (activeTab === 'inventory') {
+        const rowHeight = 45;
+        const paddingBottom = 60;
+        const headerHeight = 150;
+        const summaryHeight = 110;
+        const tableHeaderHeight = 45;
+        const itemRowsCount = inventoryItems.length || 1;
+        const canvasHeight = headerHeight + summaryHeight + tableHeaderHeight + (itemRowsCount * rowHeight) + paddingBottom;
+
+        canvas.width = 800;
+        canvas.height = canvasHeight;
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Header
+        ctx.fillStyle = '#047857'; // Green tone for Inventory
+        ctx.fillRect(0, 0, 800, headerHeight);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 26px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('মাল স্টক ও ইনভেন্টরি খাতা (Inventory Ledger)', 40, 55);
+        ctx.font = '13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('আপনার দোকানের বর্তমান পণ্যের স্টক, কেনা দাম ও লাভ বিবরণী', 40, 85);
+
+        // Summary
+        ctx.fillStyle = '#ECFDF5';
+        ctx.fillRect(0, headerHeight, 800, summaryHeight);
+        
+        const totalItemsQty = inventoryItems.reduce((sum, item) => sum + item.quantity, 0);
+        const totalStockCost = inventoryItems.reduce((sum, item) => sum + (item.costPrice * item.quantity), 0);
+
+        ctx.fillStyle = '#065F46';
+        ctx.font = 'bold 14px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText(`মোট স্টকের পরিমাণ: ${toBengaliDigit(totalItemsQty.toString())} টি পণ্য`, 40, headerHeight + 45);
+        ctx.fillText(`মোট স্টক পণ্যের কেনা দাম: ৳ ${toBengaliDigit(totalStockCost.toFixed(1))}`, 40, headerHeight + 80);
+
+        // Table Header
+        const tableY = headerHeight + summaryHeight;
+        ctx.fillStyle = '#D1FAE5';
+        ctx.fillRect(40, tableY + 12, 720, tableHeaderHeight);
+
+        ctx.fillStyle = '#065F46';
+        ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('নং', 60, tableY + 38);
+        ctx.fillText('পণ্যের নাম / বিবরণ', 120, tableY + 38);
+        ctx.fillText('স্টক পরিমাণ', 300, tableY + 38);
+        ctx.fillText('কেনা মূল্য (Cost)', 420, tableY + 38);
+        ctx.fillText('বিক্রয় মূল্য (Sell)', 540, tableY + 38);
+        ctx.fillText('মোট মূল্য (৳)', 660, tableY + 38);
+
+        let currentY = tableY + 12 + tableHeaderHeight;
+        inventoryItems.forEach((item, index) => {
+          if (index % 2 === 1) {
+            ctx.fillStyle = '#F0FDF4';
+            ctx.fillRect(40, currentY, 720, rowHeight);
+          }
+          ctx.strokeStyle = '#A7F3D0';
+          ctx.beginPath();
+          ctx.moveTo(40, currentY + rowHeight);
+          ctx.lineTo(760, currentY + rowHeight);
+          ctx.stroke();
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 12px "Arial", sans-serif';
+          ctx.fillText(toBengaliDigit(index + 1), 60, currentY + 26);
+          ctx.font = 'bold 12px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+          ctx.fillText(item.name, 120, currentY + 26);
+          ctx.font = '11px "Arial", sans-serif';
+          ctx.fillText(`${toBengaliDigit(item.quantity.toString())} ${item.unit || 'টি'}`, 300, currentY + 26);
+          ctx.fillText(`৳ ${toBengaliDigit(item.costPrice.toString())}`, 420, currentY + 26);
+          ctx.fillText(`৳ ${toBengaliDigit(item.sellPrice.toString())}`, 540, currentY + 26);
+          ctx.font = 'bold 12px "Arial", sans-serif';
+          ctx.fillText(`৳ ${toBengaliDigit((item.costPrice * item.quantity).toFixed(1))}`, 660, currentY + 26);
+
+          currentY += rowHeight;
+        });
+
+        // Export
+        const imgData = canvas.toDataURL('image/png');
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'px', format: [800, canvasHeight] });
+        doc.addImage(imgData, 'PNG', 0, 0, 800, canvasHeight);
+        doc.save(`Shop_Inventory_Report_${Date.now()}.pdf`);
+      }
+      else {
+        // Analytics general report
+        const canvasHeight = 700;
+        canvas.width = 800;
+        canvas.height = canvasHeight;
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#111827'; // Dark charcoal for analytics
+        ctx.fillRect(0, 0, 800, 150);
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 26px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('ব্যবসায়িক লাভ-ক্ষতি ও পারফরম্যান্স বিশ্লেষণ রিপোর্ট', 40, 55);
+        ctx.font = '13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('দোকান ও ব্যবসা খাতার সার্বিক সামারি বিবরণী', 40, 85);
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(0, 150, 800, 550);
+
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 16px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('সারসংক্ষেপ হিসাব:', 40, 190);
+
+        ctx.fillStyle = '#FFFFFF';
+        drawMyRoundRect(ctx, 40, 210, 720, 300, 15);
+        ctx.fill();
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.stroke();
+
+        ctx.fillStyle = '#334155';
+        ctx.font = '13px "Kalpurush", "Siyam Rupali", "Arial", sans-serif';
+        ctx.fillText('মোট কেনাবেচা রেকর্ড সংখ্যা:', 60, 250);
+        ctx.fillText('মোট ইনভেন্টরি স্টক আইটেম সংখ্যা:', 60, 290);
+        ctx.fillText('মোট কারেন্ট বিল পরিশোধ সংখ্যা:', 60, 330);
+        ctx.fillText('দোকান ভাড়া পরিশোধের রেকর্ড:', 60, 370);
+
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 13px "Arial", sans-serif';
+        ctx.fillText(`${toBengaliDigit(buySellRecords.length.toString())} টি`, 380, 250);
+        ctx.fillText(`${toBengaliDigit(inventoryItems.length.toString())} টি পণ্য`, 380, 290);
+        ctx.fillText(`${toBengaliDigit(utilityBills.length.toString())} বার`, 380, 330);
+        ctx.fillText(`${toBengaliDigit(rentRecords.length.toString())} মাস`, 380, 370);
+
+        // Export
+        const imgData = canvas.toDataURL('image/png');
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'px', format: [800, canvasHeight] });
+        doc.addImage(imgData, 'PNG', 0, 0, 800, canvasHeight);
+        doc.save(`Business_Analytics_Report_${Date.now()}.pdf`);
+      }
+    } catch (err) {
+      console.error("PDF generation failed:", err);
+    }
+  };
 
   // Rent form state
   const [rentMonth, setRentMonth] = useState('');
@@ -208,6 +556,14 @@ export default function ShopBusinessScreen({
             দোকান ও ব্যবসা খাতা
           </span>
         </div>
+        <button 
+          onClick={handleExportPDF} 
+          title="রিপোর্ট পিডিএফ ডাউনলোড"
+          className="p-1.5 hover:bg-white/10 rounded-xl transition-all text-white flex items-center gap-1 active:scale-90"
+        >
+          <FileDown className="w-5 h-5" />
+          <span className="text-[10px] font-bold hidden sm:inline">পিডিএফ</span>
+        </button>
       </div>
 
       {/* Tab Navigation Row */}
