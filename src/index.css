@@ -18,6 +18,179 @@ body {
   background-color: #f3f4f6;
   color: #1e293b;
   font-family: var(--font-sans);
+  font-weight: 550;
+}
+
+/* Make all standard font weights bolder across the entire app */
+body, input, button, select, textarea, p, span, div, h1, h2, h3, h4, h5, h6, a, label {
+  font-weight: 550;
+}
+
+.font-normal {
+  font-weight: 550 !important;
+}
+
+.font-medium {
+  font-weight: 650 !important;
+}
+
+.font-semibold {
+  font-weight: 750 !important;
+}
+
+.font-bold {
+  font-weight: 850 !important;
+}
+
+.font-extrabold {
+  font-weight: 900 !important;
+}
+
+.font-black {
+  font-weight: 950 !important;
+}
+
+/* Premium Dark Mode Overrides */
+.dark-mode {
+  color-scheme: dark;
+}
+
+/* Outermost and container background colors */
+.dark-mode,
+.dark-mode .bg-\[\#f0f2f0\],
+.dark-mode .bg-slate-50,
+.dark-mode .bg-slate-100,
+.dark-mode .bg-gray-50,
+.dark-mode .bg-slate-200,
+.dark-mode .bg-gray-100 {
+  background-color: #0f172a !important; /* slate-900 */
+}
+
+/* Card and component background colors */
+.dark-mode .bg-white,
+.dark-mode .bg-emerald-50\/20,
+.dark-mode .bg-slate-50\/60,
+.dark-mode .bg-emerald-50\/60,
+.dark-mode .bg-red-50\/60,
+.dark-mode .bg-slate-50\/20,
+.dark-mode .bg-slate-100\/50,
+.dark-mode .bg-slate-100\/30,
+.dark-mode .bg-slate-50,
+.dark-mode .divide-slate-100 {
+  background-color: #1e293b !important; /* slate-800 */
+}
+
+/* Text colors */
+.dark-mode .text-slate-900,
+.dark-mode .text-slate-800,
+.dark-mode .text-slate-700,
+.dark-mode .text-slate-600,
+.dark-mode .text-slate-500,
+.dark-mode .text-gray-900,
+.dark-mode .text-gray-800,
+.dark-mode .text-gray-700,
+.dark-mode .text-gray-600,
+.dark-mode .text-slate-850,
+.dark-mode h1,
+.dark-mode h2,
+.dark-mode h3,
+.dark-mode h4,
+.dark-mode h5,
+.dark-mode h6,
+.dark-mode label,
+.dark-mode p,
+.dark-mode span,
+.dark-mode a:not(.text-blue-600),
+.dark-mode .text-slate-500\/80 {
+  color: #f8fafc !important; /* slate-50 */
+}
+
+/* Muted / Subtitle text colors */
+.dark-mode .text-slate-400,
+.dark-mode .text-gray-400,
+.dark-mode .text-slate-500 {
+  color: #94a3b8 !important; /* slate-400 */
+}
+
+/* Borders */
+.dark-mode .border-slate-100,
+.dark-mode .border-slate-200,
+.dark-mode .border-slate-300,
+.dark-mode .border-gray-100,
+.dark-mode .border-gray-200,
+.dark-mode .border-slate-200\/60,
+.dark-mode .border-slate-200\/50,
+.dark-mode .border-emerald-100,
+.dark-mode .border-emerald-200\/50,
+.dark-mode .border-red-150,
+.dark-mode .border-red-200\/50,
+.dark-mode .border-red-100,
+.dark-mode .border,
+.dark-mode .border-b,
+.dark-mode .border-t,
+.dark-mode .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #334155 !important; /* slate-700 */
+}
+
+/* Inputs, Textareas, Selects */
+.dark-mode input,
+.dark-mode select,
+.dark-mode textarea {
+  background-color: #334155 !important;
+  color: #f8fafc !important;
+  border-color: #475569 !important;
+}
+
+.dark-mode input::placeholder,
+.dark-mode textarea::placeholder {
+  color: #94a3b8 !important; /* slate-400 */
+}
+
+/* Muted state adjustments */
+.dark-mode .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+}
+.dark-mode .text-emerald-700,
+.dark-mode .text-emerald-600,
+.dark-mode .text-emerald-800 {
+  color: #34d399 !important; /* light emerald */
+}
+
+.dark-mode .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+}
+.dark-mode .text-red-600,
+.dark-mode .text-red-700,
+.dark-mode .text-red-800 {
+  color: #f87171 !important; /* light red */
+}
+
+.dark-mode .bg-indigo-50 {
+  background-color: rgba(99, 102, 241, 0.15) !important;
+}
+.dark-mode .text-indigo-600,
+.dark-mode .text-indigo-700 {
+  color: #818cf8 !important; /* light indigo */
+}
+
+.dark-mode .bg-teal-50 {
+  background-color: rgba(20, 184, 166, 0.15) !important;
+}
+.dark-mode .text-teal-600,
+.dark-mode .text-teal-700 {
+  color: #2dd4bf !important; /* light teal */
+}
+
+.dark-mode .bg-amber-50 {
+  background-color: rgba(245, 166, 35, 0.15) !important;
+}
+.dark-mode .text-amber-700 {
+  color: #fbbf24 !important; /* light amber */
+}
+
+/* Bottom Nav bar adjustments */
+.dark-mode .shadow-\[0_-5px_15px_rgba\(0\,0\,0\,0\.03\)\] {
+  box-shadow: 0 -5px 15px rgba(0, 0, 0, 0.4) !important;
 }
 
 /* Scrollbar tweaks */

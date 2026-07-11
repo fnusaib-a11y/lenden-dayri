@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ArrowLeft, Store, Coins, Trash2, Plus, Calendar, DollarSign, 
-  CheckCircle, AlertCircle, Package, TrendingUp, TrendingDown, ClipboardList, Zap, FileDown 
+  CheckCircle, AlertCircle, Package, TrendingUp, TrendingDown, ClipboardList, Zap, FileDown, ShoppingCart
 } from 'lucide-react';
 import { RentRecord, ElectricityBill, InventoryItem, BuySellRecord } from '../types';
 import { playClickSound, toBengaliDigit } from '../utils';
@@ -33,6 +33,11 @@ interface ShopBusinessScreenProps {
   onDeleteInventory: (id: string) => void;
   
   onBack: () => void;
+
+  activeTab?: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics';
+  setActiveTab?: (tab: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics') => void;
+  onAddBuySell: (itemName: string, amount: number, type: 'BUY' | 'SELL', quantity: string, customDate?: string) => void;
+  onDeleteBuySell: (id: string) => void;
 }
 
 export default function ShopBusinessScreen({
@@ -46,10 +51,27 @@ export default function ShopBusinessScreen({
   onDeleteUtility,
   onAddInventory,
   onDeleteInventory,
-  onBack
+  onBack,
+  activeTab: propActiveTab,
+  setActiveTab: propSetActiveTab,
+  onAddBuySell,
+  onDeleteBuySell
 }: ShopBusinessScreenProps) {
-  // Tabs: 'rent' | 'utility' | 'inventory' | 'analytics'
-  const [activeTab, setActiveTab] = useState<'rent' | 'utility' | 'inventory' | 'analytics'>('rent');
+  // Tabs: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics'
+  const [activeTab, setActiveTabLocal] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics'>(propActiveTab || 'rent');
+
+  useEffect(() => {
+    if (propActiveTab) {
+      setActiveTabLocal(propActiveTab);
+    }
+  }, [propActiveTab]);
+
+  const setActiveTab = (tab: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics') => {
+    setActiveTabLocal(tab);
+    if (propSetActiveTab) {
+      propSetActiveTab(tab);
+    }
+  };
 
   const handleExportPDF = () => {
     try {
@@ -431,6 +453,82 @@ export default function ShopBusinessScreen({
   const [isAddUtilityOpen, setIsAddUtilityOpen] = useState(false);
   const [isAddInvOpen, setIsAddInvOpen] = useState(false);
 
+  // BuySell-related states
+  const [activeFilter, setActiveFilter] = useState<'daily' | 'monthly' | 'yearly' | 'all'>('all');
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]); // YYYY-MM-DD
+  const [customRecordDate, setCustomRecordDate] = useState(new Date().toISOString().split('T')[0]);
+
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [addType, setAddType] = useState<'BUY' | 'SELL'>('SELL');
+  const [itemName, setItemName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [quantity, setQuantity] = useState('');
+
+  // helper from BuySellScreen
+  const formatDateToDMY = (dateStr: string) => {
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return '';
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  };
+
+  const getBengaliMonthName = (monthStr: string) => {
+    const monthNames: { [key: string]: string } = {
+      '01': 'জানুয়ারি', '02': 'ফেব্রুয়ারি', '03': 'মার্চ', '04': 'এপ্রিল',
+      '05': 'মে', '06': 'জুন', '07': 'জুলাই', '08': 'আগস্ট',
+      '09': 'সেপ্টেম্বর', '10': 'অক্টোবর', '11': 'নভেম্বর', '12': 'ডিসেম্বর'
+    };
+    return monthNames[monthStr] || '';
+  };
+
+  const [selYear, selMonth, selDay] = selectedDate.split('-');
+
+  const filteredRecords = buySellRecords.filter(r => {
+    if (activeFilter === 'all') return true;
+    if (!r.date) return false;
+    const parts = r.date.split('/');
+    if (parts.length !== 3) return false;
+    const [rd, rm, ry] = parts;
+
+    if (activeFilter === 'daily') {
+      return rd === selDay && rm === selMonth && ry === selYear;
+    } else if (activeFilter === 'monthly') {
+      return rm === selMonth && ry === selYear;
+    } else { // yearly
+      return ry === selYear;
+    }
+  });
+
+  const periodSales = filteredRecords
+    .filter(r => r.type === 'SELL')
+    .reduce((sum, r) => sum + r.amount, 0);
+
+  const periodBuys = filteredRecords
+    .filter(r => r.type === 'BUY')
+    .reduce((sum, r) => sum + r.amount, 0);
+
+  const periodBalance = periodSales - periodBuys;
+
+  const lastMonthSales = 4500.0;
+  const lastMonthBuys = 2300.0;
+  const lastMonthBalance = lastMonthSales - lastMonthBuys;
+
+  const handleBuySellSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemName.trim() || !amount) return;
+    
+    const dmy = formatDateToDMY(customRecordDate);
+    onAddBuySell(itemName, parseFloat(amount) || 0, addType, quantity || '১ টি', dmy);
+    
+    setItemName('');
+    setAmount('');
+    setQuantity('');
+    setIsAddOpen(false);
+    playClickSound();
+  };
+
+  const sellRecords = filteredRecords.filter(r => r.type === 'SELL');
+  const buyRecords = filteredRecords.filter(r => r.type === 'BUY');
+
   // Form handle submits
   const handleAddRentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -567,10 +665,10 @@ export default function ShopBusinessScreen({
       </div>
 
       {/* Tab Navigation Row */}
-      <div className="bg-white border-b border-slate-100 flex justify-around p-1.5 shrink-0 shadow-xs">
+      <div className="bg-white border-b border-slate-100 flex justify-around p-1.5 shrink-0 shadow-xs gap-0.5">
         <button
           onClick={() => { playClickSound(); setActiveTab('rent'); }}
-          className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition-all ${
+          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
             activeTab === 'rent' 
               ? 'bg-emerald-50 text-primary-green' 
               : 'text-slate-500 hover:text-slate-700'
@@ -580,7 +678,7 @@ export default function ShopBusinessScreen({
         </button>
         <button
           onClick={() => { playClickSound(); setActiveTab('utility'); }}
-          className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition-all ${
+          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
             activeTab === 'utility' 
               ? 'bg-emerald-50 text-primary-green' 
               : 'text-slate-500 hover:text-slate-700'
@@ -590,19 +688,29 @@ export default function ShopBusinessScreen({
         </button>
         <button
           onClick={() => { playClickSound(); setActiveTab('inventory'); }}
-          className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition-all ${
+          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
             activeTab === 'inventory' 
               ? 'bg-emerald-50 text-primary-green' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          মাল স্টক (ইনভেন্টরি)
+          মাল স্টক
+        </button>
+        <button
+          onClick={() => { playClickSound(); setActiveTab('buy_sell'); }}
+          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
+            activeTab === 'buy_sell' 
+              ? 'bg-emerald-50 text-primary-green' 
+              : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          কেনা-বেচা
         </button>
         <button
           onClick={() => { playClickSound(); setActiveTab('analytics'); }}
-          className={`flex-1 py-2 text-center text-xs font-bold rounded-xl transition-all ${
+          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
             activeTab === 'analytics' 
-              ? 'bg-amber-50 text-amber-700 border border-amber-200' 
+              ? 'bg-amber-50 text-amber-700 border border-amber-200/50' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
@@ -856,7 +964,229 @@ export default function ShopBusinessScreen({
           </div>
         )}
 
-        {/* =============== TAB 4: COMPREHENSIVE ANALYTICS / PROFIT & LOSS =============== */}
+        {/* =============== TAB 4: BUY-SELL LEDGER (কেনা-বেচা) =============== */}
+        {activeTab === 'buy_sell' && (
+          <div className="space-y-4">
+            {/* Dynamic Period Title Banner */}
+            <div className="bg-emerald-800 text-white p-3 rounded-2xl flex items-center justify-between shadow-xs">
+              <div className="text-left space-y-0.5">
+                <span className="text-[9px] uppercase tracking-wider opacity-75 font-semibold">হিসাব সময়কাল</span>
+                <h3 className="font-extrabold text-xs flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                  {activeFilter === 'all' && 'সকল সময়ের রেকর্ড'}
+                  {activeFilter === 'daily' && `${toBengaliDigit(selDay)} ${getBengaliMonthName(selMonth)} ${toBengaliDigit(selYear)}`}
+                  {activeFilter === 'monthly' && `${getBengaliMonthName(selMonth)} ${toBengaliDigit(selYear)}`}
+                  {activeFilter === 'yearly' && `সাল: ${toBengaliDigit(selYear)}`}
+                </h3>
+              </div>
+              <span className="text-[9.5px] bg-white/20 px-2 py-0.5 rounded-full font-bold">
+                {activeFilter === 'daily' ? 'দৈনিক' : activeFilter === 'monthly' ? 'মাসিক' : activeFilter === 'yearly' ? 'বাৎসরিক' : 'সর্বমোট'} হিসাব
+              </span>
+            </div>
+
+            {/* Metric Board */}
+            <div className="bg-white border border-slate-100 rounded-2xl p-3.5 shadow-xs text-xs text-center space-y-2.5">
+              <div className="grid grid-cols-2 divide-x divide-slate-100">
+                <div>
+                  <p className="text-slate-400 font-bold mb-0.5">মোট বিক্রয় (বেচা)</p>
+                  <p className="font-bold text-sm text-emerald-600">৳ {toBengaliDigit(periodSales.toFixed(1))}</p>
+                </div>
+                <div>
+                  <p className="text-slate-400 font-bold mb-0.5">মোট ক্রয় (কেনা)</p>
+                  <p className="font-bold text-sm text-amber-600">৳ {toBengaliDigit(periodBuys.toFixed(1))}</p>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-slate-100" />
+
+              <div className="flex justify-between items-center px-2">
+                <span className="text-slate-500 font-bold text-[11px]">নিট মুনাফা / ব্যালেন্স:</span>
+                <span className={`font-mono text-xs font-black ${periodBalance >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                  ৳ {toBengaliDigit(periodBalance.toFixed(1))}
+                </span>
+              </div>
+            </div>
+
+            {/* Calendar Switch Tabs */}
+            <div className="bg-white border border-slate-100 rounded-xl py-1.5 px-1.5 grid grid-cols-4 gap-1 shadow-xs text-center">
+              <button 
+                onClick={() => { playClickSound(); setActiveFilter('all'); }}
+                className={`flex flex-col items-center p-1 rounded-lg transition-all ${activeFilter === 'all' ? 'bg-primary-green/5 text-primary-green font-bold' : 'text-slate-500'}`}
+              >
+                <span className="text-[10px] font-bold">সকল সময়ের</span>
+              </button>
+
+              <button 
+                onClick={() => { playClickSound(); setActiveFilter('daily'); }}
+                className={`flex flex-col items-center p-1 rounded-lg transition-all ${activeFilter === 'daily' ? 'bg-primary-green/5 text-primary-green font-bold' : 'text-slate-500'}`}
+              >
+                <span className="text-[10px] font-bold">দৈনিক</span>
+              </button>
+
+              <button 
+                onClick={() => { playClickSound(); setActiveFilter('monthly'); }}
+                className={`flex flex-col items-center p-1 rounded-lg transition-all ${activeFilter === 'monthly' ? 'bg-primary-green/5 text-primary-green font-bold' : 'text-slate-500'}`}
+              >
+                <span className="text-[10px] font-bold">মাসিক</span>
+              </button>
+
+              <button 
+                onClick={() => { playClickSound(); setActiveFilter('yearly'); }}
+                className={`flex flex-col items-center p-1 rounded-lg transition-all ${activeFilter === 'yearly' ? 'bg-primary-green/5 text-primary-green font-bold' : 'text-slate-500'}`}
+              >
+                <span className="text-[10px] font-bold">বাৎসরিক</span>
+              </button>
+            </div>
+
+            {/* Time Period Picker Widget */}
+            <div className="bg-white p-2.5 rounded-xl border border-slate-100 text-left text-xs space-y-1">
+              <label className="block text-slate-500 font-bold flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-primary-green" />
+                সময়কাল বাছাই করুন:
+              </label>
+              
+              {activeFilter === 'all' && (
+                <div className="text-slate-400 text-[10px] font-medium py-1">
+                  সকল সময়ের ক্রয়-বিক্রয়ের সব হিসাব একসাথে দেখাচ্ছে।
+                </div>
+              )}
+
+              {activeFilter === 'daily' && (
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => { playClickSound(); setSelectedDate(e.target.value); }}
+                  className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-1.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                />
+              )}
+
+              {activeFilter === 'monthly' && (
+                <input
+                  type="month"
+                  value={selectedDate.substring(0, 7)}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      playClickSound();
+                      setSelectedDate(`${e.target.value}-01`);
+                    }
+                  }}
+                  className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-1.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                />
+              )}
+
+              {activeFilter === 'yearly' && (
+                <select
+                  value={selYear}
+                  onChange={(e) => {
+                    playClickSound();
+                    setSelectedDate(`${e.target.value}-${selMonth}-${selDay}`);
+                  }}
+                  className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-1.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                >
+                  <option value="2025">২০২৫</option>
+                  <option value="2026">২০২৬</option>
+                  <option value="2027">২০২৭</option>
+                </select>
+              )}
+            </div>
+
+            {/* Lists Card */}
+            <div className="bg-white border border-slate-100 rounded-2xl p-3.5 space-y-3 shadow-xs">
+              <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+                <span className="font-bold text-xs text-slate-800">লেনদেন ও বিবরণী খাতা</span>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => { playClickSound(); setAddType('SELL'); setIsAddOpen(true); }}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-0.5 transition-all active:scale-95"
+                  >
+                    <Plus className="w-3 h-3" /> বেচা যোগ
+                  </button>
+                  <button
+                    onClick={() => { playClickSound(); setAddType('BUY'); setIsAddOpen(true); }}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-0.5 transition-all active:scale-95"
+                  >
+                    <Plus className="w-3 h-3" /> কেনা যোগ
+                  </button>
+                </div>
+              </div>
+
+              {/* Grid breakdown of Sell and Buy lists */}
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                
+                {/* Sales (SELL) List */}
+                <div className="space-y-2">
+                  <span className="text-[10px] font-extrabold text-emerald-600 border-l-2 border-emerald-500 pl-1 block">
+                    বিক্রি হিস্ট্রি (আউট)
+                  </span>
+                  <div className="space-y-2">
+                    {sellRecords.length === 0 ? (
+                      <div className="text-center py-6 bg-slate-50/40 border border-dashed border-slate-200 rounded-xl">
+                        <span className="text-[9px] text-slate-400 font-bold">কোনো বিক্রি নেই</span>
+                      </div>
+                    ) : (
+                      sellRecords.map((r) => (
+                        <div key={r.id} className="bg-slate-50 border border-slate-100 rounded-xl p-2.5 relative">
+                          <div className="flex justify-between items-start text-[10px] gap-1">
+                            <span className="font-bold text-slate-800 truncate block max-w-[60px]">{r.itemName}</span>
+                            <span className="text-slate-500 text-[9px] whitespace-nowrap font-bold">{toBengaliDigit(r.quantity)}</span>
+                          </div>
+                          <div className="flex justify-between items-center mt-1.5 text-[10px]">
+                            <span className="text-[8px] text-slate-400 font-mono">{r.date}</span>
+                            <span className="font-mono text-emerald-600 font-bold">৳ {toBengaliDigit(r.amount)}</span>
+                          </div>
+                          <button 
+                            type="button"
+                            onClick={() => { playClickSound(); onDeleteBuySell(r.id); }}
+                            className="absolute top-1 right-1 p-1 text-slate-350 hover:text-rose-600 rounded transition-all opacity-100"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Purchases (BUY) List */}
+                <div className="space-y-2">
+                  <span className="text-[10px] font-extrabold text-amber-600 border-l-2 border-amber-500 pl-1 block">
+                    ক্রয় হিস্ট্রি (ইন)
+                  </span>
+                  <div className="space-y-2">
+                    {buyRecords.length === 0 ? (
+                      <div className="text-center py-6 bg-slate-50/40 border border-dashed border-slate-200 rounded-xl">
+                        <span className="text-[9px] text-slate-400 font-bold">কোনো ক্রয় নেই</span>
+                      </div>
+                    ) : (
+                      buyRecords.map((r) => (
+                        <div key={r.id} className="bg-slate-50 border border-slate-100 rounded-xl p-2.5 relative">
+                          <div className="flex justify-between items-start text-[10px] gap-1">
+                            <span className="font-bold text-slate-800 truncate block max-w-[60px]">{r.itemName}</span>
+                            <span className="text-slate-500 text-[9px] whitespace-nowrap font-bold">{toBengaliDigit(r.quantity)}</span>
+                          </div>
+                          <div className="flex justify-between items-center mt-1.5 text-[10px]">
+                            <span className="text-[8px] text-slate-400 font-mono">{r.date}</span>
+                            <span className="font-mono text-amber-600 font-bold">৳ {toBengaliDigit(r.amount)}</span>
+                          </div>
+                          <button 
+                            type="button"
+                            onClick={() => { playClickSound(); onDeleteBuySell(r.id); }}
+                            className="absolute top-1 right-1 p-1 text-slate-350 hover:text-rose-600 rounded transition-all opacity-100"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* =============== TAB 5: COMPREHENSIVE ANALYTICS / PROFIT & LOSS =============== */}
         {activeTab === 'analytics' && (
           <div className="space-y-4">
             
@@ -1305,6 +1635,86 @@ export default function ShopBusinessScreen({
               </div>
             </div>
           </form>
+        </div>
+      )}
+      {/* MODAL 4: ADD BUY-SELL RECORD */}
+      {isAddOpen && (
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-[999]">
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-scale-in">
+            <div className="bg-primary-green text-white px-4 py-3 flex justify-between items-center">
+              <span className="font-semibold text-xs font-bold">
+                {addType === 'SELL' ? 'নতুন বেচা / বিক্রি রেকর্ড' : 'নতুন কেনা / মালামাল ক্রয় রেকর্ড'}
+              </span>
+              <button onClick={() => setIsAddOpen(false)} className="p-1 hover:bg-white/20 rounded-full">
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
+            
+            <form onSubmit={handleBuySellSubmit} className="p-4 space-y-3.5 text-xs text-left">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1 font-bold">জিনিস / পণ্যের নাম</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="যেমন: খাতা, কলম, চাল, ডাল"
+                  value={itemName}
+                  onChange={(e) => setItemName(e.target.value)}
+                  className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green focus:bg-white font-semibold"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1 font-bold">মোট পরিমাণ (সংখ্যা)</label>
+                  <input
+                    type="text"
+                    placeholder="যেমন- ১০ টি বা ৫ কেজি"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1 font-bold">দাম (টাকা)</label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="৫০০"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1 font-bold">লেনদেনের তারিখ</label>
+                <input
+                  type="date"
+                  required
+                  value={customRecordDate}
+                  onChange={(e) => setCustomRecordDate(e.target.value)}
+                  className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green font-mono font-semibold"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsAddOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-705 py-2 rounded-lg font-bold transition-all text-center"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 bg-primary-green hover:bg-dark-green text-white font-semibold py-2 rounded-lg font-bold transition-all text-center"
+                >
+                  সংরক্ষণ করুন
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

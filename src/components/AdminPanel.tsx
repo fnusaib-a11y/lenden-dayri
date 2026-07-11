@@ -324,7 +324,7 @@ export default function AdminPanel({
   });
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm text-xs space-y-4">
+    <div className="h-full overflow-y-auto bg-white p-4 text-xs space-y-4 pb-28">
       {/* Label and title header */}
       <div className="flex items-center gap-2 text-primary-green pb-1 border-b border-slate-100">
         <ShieldCheck className="w-5 h-5" />

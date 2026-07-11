@@ -68,7 +68,8 @@ export interface DebtorCreditor {
   relation?: string; // সম্পর্ক
   pawna: number; // আমরা পাবো
   deyna: number; // আমরা দেবো
-  payments: { date: string; amount: number; description: string; memoImage?: string }[];
+  contactType?: 'PAWNA' | 'DEYNA';
+  payments: { date: string; amount: number; description: string; memoImage?: string; isPayment?: boolean; type?: 'PAWNA' | 'ADAY' | 'DEYNA' | 'PORISHODH' }[];
 }
 
 export interface Budget {

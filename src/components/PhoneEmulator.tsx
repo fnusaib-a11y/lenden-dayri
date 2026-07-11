@@ -86,6 +86,7 @@ export default function PhoneEmulator({
     }
   });
   const [currentScreen, setCurrentScreen] = useState<ActiveScreen>('HOME');
+  const [shopBusinessTab, setShopBusinessTab] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics'>('rent');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(() => {
     try {
@@ -426,6 +427,14 @@ export default function PhoneEmulator({
     }
   }, [externalNotiMsg]);
 
+  // Intercept BUY_SELL screen and redirect to SHOP_BUSINESS screen with buy_sell active tab
+  useEffect(() => {
+    if (currentScreen === 'BUY_SELL') {
+      setShopBusinessTab('buy_sell');
+      setCurrentScreen('SHOP_BUSINESS');
+    }
+  }, [currentScreen]);
+
   // Load global promotional banners dynamically in real-time
   useEffect(() => {
     try {
@@ -743,7 +752,26 @@ export default function PhoneEmulator({
     }
   };
 
-  const handleAddDebtor = async (name: string, phone: string, address: string, imageUrl: string, pawna: number, deyna: number, relation?: string) => {
+  const handleAddDebtor = async (name: string, phone: string, address: string, imageUrl: string, pawna: number, deyna: number, relation?: string, contactType?: 'PAWNA' | 'DEYNA') => {
+    const initialPayments = [];
+    if (pawna > 0) {
+      initialPayments.push({
+        date: new Date().toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }) + ", " + new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
+        amount: pawna,
+        description: 'শুরুর বকেয়া (পাওনা)',
+        isPayment: false,
+        type: 'PAWNA' as const
+      });
+    } else if (deyna > 0) {
+      initialPayments.push({
+        date: new Date().toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }) + ", " + new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
+        amount: -deyna,
+        description: 'শুরুর বকেয়া (দেনা)',
+        isPayment: false,
+        type: 'DEYNA' as const
+      });
+    }
+
     const newDebtor: DebtorCreditor = {
       id: 'debtor_' + Date.now(),
       userId: userId || 'unknown',
@@ -754,7 +782,8 @@ export default function PhoneEmulator({
       relation,
       pawna,
       deyna,
-      payments: []
+      contactType: contactType || (pawna > 0 ? 'PAWNA' : deyna > 0 ? 'DEYNA' : 'PAWNA'),
+      payments: initialPayments
     };
     setDebtors(prev => [...prev, newDebtor]);
     if (userId) {
@@ -913,7 +942,7 @@ export default function PhoneEmulator({
     }
   };
 
-  const handleAddBuySellRecord = async (itemName: string, amount: number, type: 'BUY' | 'SELL', quantity: string, customDate?: string) => {
+  const handleAddBuySellRecord = async (itemName: string, amount: number, type: 'BUY' | 'SELL', quantity: string, customDate?: string, costPrice?: number, profit?: number) => {
     const dateStr = customDate || new Date().toLocaleDateString('en-GB'); // DD/MM/YYYY
     const r: BuySellRecord = {
       id: 'bs_' + Date.now(),
@@ -922,6 +951,8 @@ export default function PhoneEmulator({
       type,
       date: dateStr,
       quantity,
+      costPrice,
+      profit,
     };
     setBuySellRecords(prev => [r, ...prev]);
     if (userId) {
@@ -1017,6 +1048,19 @@ export default function PhoneEmulator({
     if (userId) {
       await deleteInventoryStockDoc(userId, id).catch(console.error);
     }
+  };
+
+  const handleUpdateInventoryQty = async (id: string, newQty: number) => {
+    setInventoryItems(prev => prev.map(item => {
+      if (item.id === id) {
+        const updated = { ...item, quantity: newQty };
+        if (userId) {
+          addInventoryStockDoc(userId, updated).catch(console.error);
+        }
+        return updated;
+      }
+      return item;
+    }));
   };
 
   // Screen state Router loader
@@ -1207,12 +1251,16 @@ export default function PhoneEmulator({
             utilityBills={utilityBills}
             inventoryItems={inventoryItems}
             buySellRecords={buySellRecords}
+            activeTab={shopBusinessTab}
+            setActiveTab={setShopBusinessTab}
             onAddRent={handleAddRent}
             onDeleteRent={handleDeleteRent}
             onAddUtility={handleAddUtility}
             onDeleteUtility={handleDeleteUtility}
             onAddInventory={handleAddInventory}
             onDeleteInventory={handleDeleteInventory}
+            onAddBuySell={handleAddBuySellRecord}
+            onDeleteBuySell={handleDeleteBuySellRecord}
             onBack={() => setCurrentScreen('HOME')}
           />
         );
@@ -1231,9 +1279,9 @@ export default function PhoneEmulator({
   };
 
   return (
-    <div className="relative mx-auto w-full h-screen bg-slate-50 md:max-w-md flex flex-col z-10 shadow-lg md:ring-1 md:ring-slate-200 overflow-hidden">
+    <div className={`relative mx-auto w-full h-screen bg-slate-50 md:max-w-md flex flex-col z-10 shadow-lg md:ring-1 md:ring-slate-200 overflow-hidden ${profile.darkMode ? 'dark-mode' : ''}`}>
       {/* Main Screen Panel with exact natural aspect ratio */}
-      <div className="w-full h-full bg-[#f0f2f0] flex flex-col relative select-none z-30 overflow-hidden">
+      <div className={`w-full h-full bg-[#f0f2f0] flex flex-col relative select-none z-30 overflow-hidden ${profile.darkMode ? 'dark-mode' : ''}`}>
         
         {/* Floating Custom Notification Push toast overlay */}
         {activeNotification && (

@@ -6,7 +6,7 @@ import { jsPDF } from 'jspdf';
 
 interface DebtsScreenProps {
   debtors: DebtorCreditor[];
-  onAddDebtor: (name: string, phone: string, address: string, imageUrl: string, pawna: number, deyna: number, relation?: string) => void;
+  onAddDebtor: (name: string, phone: string, address: string, imageUrl: string, pawna: number, deyna: number, relation?: string, contactType?: 'PAWNA' | 'DEYNA') => void;
   onDeleteDebtor: (id: string) => void;
   onUpdateDebtor: (debtor: DebtorCreditor) => void;
   onBack: () => void;
@@ -45,7 +45,7 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isTransactionOpen, setIsTransactionOpen] = useState(false);
-  const [transactionType, setTransactionType] = useState<'RECEIVED' | 'GAVE'>('RECEIVED');
+  const [transactionType, setTransactionType] = useState<'PAWNA' | 'ADAY' | 'DEYNA' | 'PORISHODH'>('PAWNA');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [name, setName] = useState('');
@@ -57,6 +57,11 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
   const [deyna, setDeyna] = useState('');
   const [selectedDebtor, setSelectedDebtor] = useState<DebtorCreditor | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'PAWNA' | 'DEYNA'>('PAWNA');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [addContactType, setAddContactType] = useState<'PAWNA' | 'DEYNA'>('PAWNA');
+  const [openingBalance, setOpeningBalance] = useState('');
+
   const [memoImage, setMemoImage] = useState('');
   const [activeViewerImage, setActiveViewerImage] = useState<string | null>(null);
 
@@ -66,10 +71,11 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
   const [editAddress, setEditAddress] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
   const [editRelation, setEditRelation] = useState('');
+  const [editContactType, setEditContactType] = useState<'PAWNA' | 'DEYNA'>('PAWNA');
 
   // Math totals
-  const totalPawna = debtors.reduce((sum, d) => sum + d.pawna, 0);
-  const totalDeyna = debtors.reduce((sum, d) => sum + d.deyna, 0);
+  const totalPawna = debtors.filter(d => (d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA')) === 'PAWNA').reduce((sum, d) => sum + d.pawna, 0);
+  const totalDeyna = debtors.filter(d => (d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA')) === 'DEYNA').reduce((sum, d) => sum + d.deyna, 0);
 
   const handleExportPDF = () => {
     try {
@@ -255,33 +261,62 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
     const amountNum = parseFloat(amount);
     const updatedDebtor = { ...selectedDebtor };
     
+    let defaultDesc = '';
+    let isPay = false;
+    let transactionAmount = 0;
+
+    if (transactionType === 'PAWNA') {
+      defaultDesc = 'নতুন পাওনা এন্ট্রি';
+      isPay = false;
+      transactionAmount = amountNum;
+    } else if (transactionType === 'ADAY') {
+      defaultDesc = 'টাকা আদায় পেলাম';
+      isPay = true;
+      transactionAmount = -amountNum;
+    } else if (transactionType === 'DEYNA') {
+      defaultDesc = 'নতুন দেনা এন্ট্রি';
+      isPay = false;
+      transactionAmount = -amountNum;
+    } else if (transactionType === 'PORISHODH') {
+      defaultDesc = 'টাকা পরিশোধ করলাম';
+      isPay = true;
+      transactionAmount = amountNum;
+    }
+
     // Update payments
-    const newPayment = {
+    const newPayment: any = {
       date: new Date().toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }) + ", " + new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' }),
-      amount: transactionType === 'RECEIVED' ? -amountNum : amountNum,
-      description: description || (transactionType === 'RECEIVED' ? 'আমি পাব' : 'সে পাবে'),
-      memoImage: memoImage || undefined
+      amount: transactionAmount,
+      description: description.trim() || defaultDesc,
+      isPayment: isPay,
+      type: transactionType
     };
-    updatedDebtor.payments = [...(updatedDebtor.payments || []), newPayment];
-    
-    // Update totals dynamically based on net balance direction
-    let netBalance = (updatedDebtor.pawna || 0) - (updatedDebtor.deyna || 0);
-    
-    if (transactionType === 'RECEIVED') {
-      // Received money: reduces my receivable (pawna) or increases my payable (deyna)
-      netBalance -= amountNum;
-    } else {
-      // Gave money: increases my receivable (pawna) or reduces my payable (deyna)
-      netBalance += amountNum;
+    if (memoImage) {
+      newPayment.memoImage = memoImage;
     }
     
-    if (netBalance >= 0) {
-      updatedDebtor.pawna = netBalance;
-      updatedDebtor.deyna = 0;
-    } else {
-      updatedDebtor.pawna = 0;
-      updatedDebtor.deyna = Math.abs(netBalance);
-    }
+    const allPayments = [...(updatedDebtor.payments || []), newPayment];
+    updatedDebtor.payments = allPayments;
+    
+    // Recalculate pawna and deyna independently
+    const pawnaPayments = allPayments.filter(p => p.type === 'PAWNA' || (p.type === undefined && p.amount > 0 && !p.isPayment));
+    const totalPawnaAdded = pawnaPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const adayPayments = allPayments.filter(p => p.type === 'ADAY' || (p.type === undefined && p.amount < 0 && (p.isPayment || p.description.includes('আদায়') || p.description.includes('পরিশোধ পেলাম'))));
+    const totalAdayReceived = adayPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const remainingPawna = Math.max(0, totalPawnaAdded - totalAdayReceived);
+    
+    const deynaPayments = allPayments.filter(p => p.type === 'DEYNA' || (p.type === undefined && p.amount < 0 && !p.isPayment && !p.description.includes('আদায়')));
+    const totalDeynaAdded = deynaPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const porishodhPayments = allPayments.filter(p => p.type === 'PORISHODH' || (p.type === undefined && p.amount > 0 && (p.isPayment || p.description.includes('পরিশোধ করলাম'))));
+    const totalPorishodhPaid = porishodhPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const remainingDeyna = Math.max(0, totalDeynaAdded - totalPorishodhPaid);
+    
+    updatedDebtor.pawna = remainingPawna;
+    updatedDebtor.deyna = remainingDeyna;
     
     onUpdateDebtor(updatedDebtor);
     setSelectedDebtor(updatedDebtor);
@@ -292,6 +327,42 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
     playClickSound();
   };
 
+  const handleDeletePayment = (paymentIndex: number) => {
+    if (!selectedDebtor) return;
+    const updatedPayments = [...(selectedDebtor.payments || [])];
+    updatedPayments.splice(paymentIndex, 1);
+    
+    // Recalculate pawna and deyna totals from the remaining payments
+    let newPawnaAdded = 0;
+    let newAdayReceived = 0;
+    let newDeynaAdded = 0;
+    let newPorishodhPaid = 0;
+
+    updatedPayments.forEach(p => {
+      const amt = Math.abs(p.amount);
+      if (p.type === 'PAWNA' || (p.type === undefined && p.amount > 0 && !p.isPayment)) {
+        newPawnaAdded += amt;
+      } else if (p.type === 'ADAY' || (p.type === undefined && p.amount < 0 && (p.isPayment || p.description.includes('আদায়') || p.description.includes('পরিশোধ পেলাম')))) {
+        newAdayReceived += amt;
+      } else if (p.type === 'DEYNA' || (p.type === undefined && p.amount < 0 && !p.isPayment && !p.description.includes('আদায়'))) {
+        newDeynaAdded += amt;
+      } else if (p.type === 'PORISHODH' || (p.type === undefined && p.amount > 0 && (p.isPayment || p.description.includes('পরিশোধ করলাম')))) {
+        newPorishodhPaid += amt;
+      }
+    });
+
+    const updated = {
+      ...selectedDebtor,
+      pawna: Math.max(0, newPawnaAdded - newAdayReceived),
+      deyna: Math.max(0, newDeynaAdded - newPorishodhPaid),
+      payments: updatedPayments
+    };
+
+    onUpdateDebtor(updated);
+    setSelectedDebtor(updated);
+    playClickSound();
+  };
+
   const handleOpenEdit = () => {
     if (!selectedDebtor) return;
     setEditName(selectedDebtor.name);
@@ -299,6 +370,7 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
     setEditAddress(selectedDebtor.address || '');
     setEditImageUrl(selectedDebtor.imageUrl || '');
     setEditRelation(selectedDebtor.relation || '');
+    setEditContactType(selectedDebtor.contactType || (selectedDebtor.pawna > selectedDebtor.deyna ? 'PAWNA' : 'DEYNA'));
     setIsEditOpen(true);
     playClickSound();
   };
@@ -313,7 +385,8 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
       phone: editPhone,
       address: editAddress,
       imageUrl: editImageUrl,
-      relation: editRelation
+      relation: editRelation,
+      contactType: editContactType
     };
     onUpdateDebtor(updated);
     setSelectedDebtor(updated);
@@ -324,29 +397,50 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    const initialPawna = addContactType === 'PAWNA' ? (parseFloat(openingBalance) || 0) : 0;
+    const initialDeyna = addContactType === 'DEYNA' ? (parseFloat(openingBalance) || 0) : 0;
+    
     onAddDebtor(
       name,
       phone || '০১৭০০০০০০০০',
       address || 'নরসিংদী',
       imageUrl,
-      parseFloat(pawna) || 0,
-      parseFloat(deyna) || 0,
-      relation
+      initialPawna,
+      initialDeyna,
+      relation,
+      addContactType
     );
     setName('');
     setPhone('');
     setAddress('');
     setImageUrl('');
     setRelation('');
-    setPawna('');
-    setDeyna('');
+    setOpeningBalance('');
     setIsAddOpen(false);
     playClickSound();
   };
 
   if (selectedDebtor) {
-    const netBalance = selectedDebtor.deyna - selectedDebtor.pawna;
+    const paymentsList = selectedDebtor.payments || [];
     
+    // 1. Pawna (Receivable) independently
+    const pawnaPayments = paymentsList.filter(p => p.type === 'PAWNA' || (p.type === undefined && p.amount > 0 && !p.isPayment));
+    const totalPawnaAdded = pawnaPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const adayPayments = paymentsList.filter(p => p.type === 'ADAY' || (p.type === undefined && p.amount < 0 && (p.isPayment || p.description.includes('আদায়') || p.description.includes('পরিশোধ পেলাম'))));
+    const totalAdayReceived = adayPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const remainingPawna = Math.max(0, totalPawnaAdded - totalAdayReceived);
+    
+    // 2. Deyna (Payable) independently
+    const deynaPayments = paymentsList.filter(p => p.type === 'DEYNA' || (p.type === undefined && p.amount < 0 && !p.isPayment && !p.description.includes('আদায়')));
+    const totalDeynaAdded = deynaPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const porishodhPayments = paymentsList.filter(p => p.type === 'PORISHODH' || (p.type === undefined && p.amount > 0 && (p.isPayment || p.description.includes('পরিশোধ করলাম'))));
+    const totalPorishodhPaid = porishodhPayments.reduce((sum, p) => sum + Math.abs(p.amount), 0);
+    
+    const remainingDeyna = Math.max(0, totalDeynaAdded - totalPorishodhPaid);
+
     return (
       <div className="flex flex-col h-full bg-slate-50 relative select-none">
         {/* Detail App Bar */}
@@ -374,86 +468,293 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
           </div>
         </div>
 
-        {/* Debtor Header Info */}
-        <div className="bg-white p-4 flex flex-col items-center border-b border-slate-100">
-            {selectedDebtor.imageUrl ? (
-                <img src={selectedDebtor.imageUrl} alt={selectedDebtor.name} className="w-20 h-20 rounded-full object-cover mb-3" />
-            ) : (
-                <div className="w-20 h-20 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-3xl mb-3">
-                    {selectedDebtor.name.charAt(0)}
-                </div>
-            )}
-            <div className="flex items-center gap-2">
-              <h2 className="font-bold text-lg text-slate-800">{selectedDebtor.name}</h2>
-              {selectedDebtor.relation && (
-                <span className="text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full border border-slate-200">
-                  {selectedDebtor.relation}
-                </span>
-              )}
-            </div>
-            <div className="text-xs text-slate-500 mt-1">{selectedDebtor.address}</div>
-            <div className="flex gap-4 mt-3 text-emerald-700">
-                <Phone className="w-5 h-5" />
-                <MapPin className="w-5 h-5" />
-                <Mail className="w-5 h-5" />
-            </div>
-        </div>
-
-        {/* Balance Card */}
-        <div className="bg-[#FFF5F5] m-3.5 border border-red-100 rounded-2xl p-4 text-center">
-            <span className="text-red-500 text-xs font-semibold block mb-1">
-                {netBalance > 0 ? "আমি দিবো:" : "আমি পাবো:"}
-            </span>
-            <span className="font-mono text-xl font-black text-red-500 block">
-                ৳ {toBengaliDigit(Math.abs(netBalance).toString())}
-            </span>
-        </div>
-
-        {/* Transaction List */}
-        <div className="flex-1 overflow-y-auto px-3.5 space-y-2 pb-24">
-            {selectedDebtor.payments?.map((p, index) => (
-                <div key={index} className="bg-white rounded-xl p-3 flex items-center justify-between shadow-xs border border-slate-50">
-                    <div className="flex items-center gap-3">
-                        {p.amount > 0 ? (
-                            <ArrowUpRight className="w-5 h-5 text-red-500 font-extrabold" />
-                        ) : (
-                            <ArrowDownRight className="w-5 h-5 text-emerald-500 font-extrabold" />
-                        )}
-                        <div>
-                            <div className="flex items-center gap-2">
-                              <p className="text-xs font-semibold text-slate-800">{p.description}</p>
-                              {p.memoImage && (
-                                <span className="bg-amber-50 text-amber-700 border border-amber-200 rounded px-1 text-[8px] font-bold">মেমো 📄</span>
-                              )}
-                            </div>
-                            <p className="text-[10px] text-slate-400">{p.date}</p>
-                        </div>
+        {/* Scrollable Content Container */}
+        <div className="flex-1 overflow-y-auto pb-36">
+            {/* Debtor Header Info */}
+            <div className="bg-white p-4 flex flex-col items-center border-b border-slate-100">
+                {selectedDebtor.imageUrl ? (
+                    <img src={selectedDebtor.imageUrl} alt={selectedDebtor.name} className="w-20 h-20 rounded-full object-cover mb-3" />
+                ) : (
+                    <div className="w-20 h-20 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-3xl mb-3">
+                        {selectedDebtor.name.charAt(0)}
                     </div>
-                    <div className="flex items-center gap-2">
-                        {p.memoImage && (
-                          <div 
-                            onClick={(e) => { e.stopPropagation(); setActiveViewerImage(p.memoImage || null); }}
-                            className="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 cursor-pointer active:scale-95 transition-all shadow-2xs hover:border-amber-300"
-                          >
-                            <img src={p.memoImage} alt="Memo preview" className="w-full h-full object-cover" />
-                          </div>
-                        )}
-                        <span className={`font-mono font-bold text-sm ${p.amount > 0 ? 'text-red-500' : 'text-emerald-500'}`}>
-                            ৳ {toBengaliDigit(Math.abs(p.amount).toString())}
+                )}
+                <div className="flex items-center gap-2">
+                  <h2 className="font-bold text-lg text-slate-800">{selectedDebtor.name}</h2>
+                  {selectedDebtor.relation && (
+                    <span className="text-xs font-semibold px-2.5 py-0.5 bg-slate-100 text-slate-600 rounded-full border border-slate-200">
+                      {selectedDebtor.relation}
+                    </span>
+                  )}
+                </div>
+                
+                {/* Real details container */}
+                <div className="w-full mt-4 bg-slate-50/60 border border-slate-200/80 rounded-2xl p-4 space-y-3.5 shadow-2xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="bg-purple-100 p-1.5 rounded-lg shrink-0">
+                        <Phone className="w-4 h-4 text-purple-600" />
+                      </div>
+                      <div className="flex flex-col text-left">
+                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-wide">মোবাইল নম্বর</span>
+                        <a href={`tel:${selectedDebtor.phone}`} className="font-black text-xs text-blue-600 hover:underline hover:text-blue-700 transition-colors">
+                          {toBengaliDigit(selectedDebtor.phone)}
+                        </a>
+                      </div>
+                    </div>
+                    {/* Call Button */}
+                    <a 
+                      href={`tel:${selectedDebtor.phone}`}
+                      className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 font-extrabold text-[10px] rounded-xl flex items-center gap-1 transition-all active:scale-95 border border-purple-200"
+                    >
+                      <span>📞 কল দিন</span>
+                    </a>
+                  </div>
+
+                  <div className="flex items-start gap-2.5 border-b border-slate-100 pb-2.5">
+                    <div className="bg-emerald-100 p-1.5 rounded-lg shrink-0">
+                      <MapPin className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <div className="flex flex-col text-left">
+                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-wide">ঠিকানা</span>
+                      <span className="font-black text-xs text-slate-800 leading-relaxed">
+                        {selectedDebtor.address || 'নরসিংদী'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {selectedDebtor.relation && (
+                    <div className="flex items-center gap-2.5">
+                      <div className="bg-amber-100 p-1.5 rounded-lg shrink-0">
+                        <span className="text-xs">👪</span>
+                      </div>
+                      <div className="flex flex-col text-left">
+                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-wide">সম্পর্ক</span>
+                        <span className="font-black text-xs text-slate-800">
+                          {selectedDebtor.relation}
                         </span>
+                      </div>
                     </div>
+                  )}
                 </div>
-            ))}
+            </div>
+
+            {/* Separated Ledger Accounts Cards */}
+            <div className="px-3.5 pt-3.5 space-y-3">
+                {/* Pawna Account (Emerald Card) */}
+                {(selectedDebtor.contactType || (selectedDebtor.pawna > selectedDebtor.deyna ? 'PAWNA' : selectedDebtor.deyna > selectedDebtor.pawna ? 'DEYNA' : 'PAWNA')) === 'PAWNA' ? (
+                  <div className="bg-emerald-50/60 border border-emerald-100 rounded-2xl p-4 shadow-2xs animate-in fade-in duration-200">
+                      <div className="flex justify-between items-center pb-2.5 border-b border-dashed border-emerald-200/50">
+                          <div>
+                              <span className="text-[10px] uppercase tracking-wider font-extrabold text-emerald-600 block">পাওনা হিসাব (Receivables)</span>
+                              <span className="text-emerald-800 text-[11px] font-bold block mt-0.5">গ্রাহকের কাছে আমার বকেয়া পাওনা</span>
+                          </div>
+                          <span className="bg-emerald-600 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full">পাওনা খাতা</span>
+                      </div>
+                      <div className="text-center py-2">
+                          <span className="text-slate-500 text-[10px] font-bold block mb-0.5">অবশিষ্ট পাওনা (বকেয়া):</span>
+                          <span className="font-mono text-2xl font-black text-emerald-700 block">
+                              ৳ {toBengaliDigit(remainingPawna.toString())}
+                          </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-emerald-100/50">
+                          <div className="border-r border-emerald-100/50">
+                              <span className="text-[9px] text-slate-500 font-bold block mb-0.5">মোট পাওনা</span>
+                              <span className="font-mono text-xs font-extrabold text-slate-700">
+                                  ৳ {toBengaliDigit(totalPawnaAdded.toString())}
+                              </span>
+                          </div>
+                          <div>
+                              <span className="text-[9px] text-slate-500 font-bold block mb-0.5">মোট আদায়</span>
+                              <span className="font-mono text-xs font-extrabold text-slate-700">
+                                  ৳ {toBengaliDigit(totalAdayReceived.toString())}
+                              </span>
+                          </div>
+                      </div>
+                  </div>
+                ) : (
+                  <div className="bg-red-50/60 border border-red-100 rounded-2xl p-4 shadow-2xs animate-in fade-in duration-200">
+                      <div className="flex justify-between items-center pb-2.5 border-b border-dashed border-red-200/50">
+                          <div>
+                              <span className="text-[10px] uppercase tracking-wider font-extrabold text-red-500 block">দেনা হিসাব (Payables)</span>
+                              <span className="text-red-800 text-[11px] font-bold block mt-0.5">গ্রাহক আমার কাছে যা পাবে</span>
+                          </div>
+                          <span className="bg-red-500 text-white text-[9px] font-extrabold px-2 py-0.5 rounded-full">দেনা খাতা</span>
+                      </div>
+                      <div className="text-center py-2">
+                          <span className="text-slate-500 text-[10px] font-bold block mb-0.5">অবশিষ্ট দেনা:</span>
+                          <span className="font-mono text-2xl font-black text-red-600 block">
+                              ৳ {toBengaliDigit(remainingDeyna.toString())}
+                          </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-center pt-2 border-t border-red-100/50">
+                          <div className="border-r border-red-100/50">
+                              <span className="text-[9px] text-slate-500 font-bold block mb-0.5">মোট দেনা</span>
+                              <span className="font-mono text-xs font-extrabold text-slate-700">
+                                  ৳ {toBengaliDigit(totalDeynaAdded.toString())}
+                              </span>
+                          </div>
+                          <div>
+                              <span className="text-[9px] text-slate-500 font-bold block mb-0.5">মোট পরিশোধ</span>
+                              <span className="font-mono text-xs font-extrabold text-slate-700">
+                                  ৳ {toBengaliDigit(totalPorishodhPaid.toString())}
+                              </span>
+                          </div>
+                      </div>
+                  </div>
+                )}
+            </div>
+
+            {/* Transaction History Header */}
+            <div className="px-4 pt-5 pb-1.5 flex justify-between items-center">
+                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">লেনদেনের ইতিহাস ({toBengaliDigit(paymentsList.length.toString())}টি)</span>
+                <span className="text-[9px] font-extrabold text-slate-400">ডিলিট করতে লাল বাটন চাপুন</span>
+            </div>
+
+            {/* Transaction List */}
+            <div className="px-3.5 space-y-2">
+                {selectedDebtor.payments?.map((p, index) => {
+                    let iconColor = "text-emerald-500";
+                    let textColor = "text-emerald-600";
+                    let Icon = ArrowDownRight;
+                    let badgeText = "";
+                    let badgeStyle = "";
+
+                    if (p.type === 'PAWNA') {
+                      badgeText = "পাওনা";
+                      badgeStyle = "bg-emerald-50 text-emerald-700 border-emerald-200";
+                      iconColor = "text-emerald-500 font-extrabold";
+                      textColor = "text-emerald-600 font-bold";
+                      Icon = ArrowUpRight;
+                    } else if (p.type === 'ADAY') {
+                      badgeText = "আদায়";
+                      badgeStyle = "bg-teal-50 text-teal-700 border-teal-200";
+                      iconColor = "text-teal-500 font-extrabold";
+                      textColor = "text-teal-600 font-bold";
+                      Icon = ArrowDownRight;
+                    } else if (p.type === 'DEYNA') {
+                      badgeText = "দেনা";
+                      badgeStyle = "bg-red-50 text-red-700 border-red-100";
+                      iconColor = "text-red-500 font-extrabold";
+                      textColor = "text-red-600 font-bold";
+                      Icon = ArrowDownRight;
+                    } else if (p.type === 'PORISHODH') {
+                      badgeText = "পরিশোধ";
+                      badgeStyle = "bg-indigo-50 text-indigo-700 border-indigo-200";
+                      iconColor = "text-indigo-500 font-extrabold";
+                      textColor = "text-indigo-600 font-bold";
+                      Icon = ArrowUpRight;
+                    } else {
+                      // Fallback for legacy payments
+                      const isPayment = p.isPayment || p.description.includes('পরিশোধ') || p.description.includes('আদায়');
+                      if (isPayment) {
+                        badgeText = "পরিশোধ";
+                        badgeStyle = "bg-indigo-50 text-indigo-700 border-indigo-200";
+                        if (p.amount < 0) {
+                          textColor = "text-emerald-600 font-bold";
+                          Icon = ArrowDownRight;
+                        } else {
+                          textColor = "text-indigo-600 font-bold";
+                          Icon = ArrowUpRight;
+                        }
+                      } else {
+                        if (p.amount > 0) {
+                          textColor = "text-emerald-600 font-bold";
+                          Icon = ArrowUpRight;
+                          badgeText = "পাওনা";
+                          badgeStyle = "bg-emerald-50 text-emerald-700 border-emerald-100";
+                        } else {
+                          textColor = "text-red-500 font-bold";
+                          Icon = ArrowDownRight;
+                          badgeText = "দেনা";
+                          badgeStyle = "bg-red-50 text-red-700 border-red-100";
+                        }
+                      }
+                    }
+
+                    return (
+                      <div key={index} className="bg-white rounded-xl p-3 flex items-center justify-between shadow-xs border border-slate-50">
+                        <div className="flex items-center gap-3">
+                            <Icon className={`w-5 h-5 ${iconColor}`} />
+                            <div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="text-xs font-bold text-slate-900">{p.description}</p>
+                                  {badgeText && (
+                                    <span className={`border rounded px-1.5 py-0.5 text-[8px] font-extrabold tracking-wide ${badgeStyle}`}>
+                                      {badgeText}
+                                    </span>
+                                  )}
+                                  {p.memoImage && (
+                                    <span className="bg-amber-50 text-amber-700 border border-amber-200 rounded px-1 text-[8px] font-bold">মেমো 📄</span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-500 font-bold">{p.date}</p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                            {p.memoImage && (
+                              <div 
+                                onClick={(e) => { e.stopPropagation(); setActiveViewerImage(p.memoImage || null); }}
+                                className="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 cursor-pointer active:scale-95 transition-all shadow-2xs hover:border-amber-300"
+                              >
+                                <img src={p.memoImage} alt="Memo preview" className="w-full h-full object-cover" />
+                              </div>
+                            )}
+                            <span className={`font-mono font-black text-sm ${textColor}`}>
+                                ৳ {toBengaliDigit(Math.abs(p.amount).toString())}
+                            </span>
+                            <button 
+                              onClick={(e) => { 
+                                e.stopPropagation(); 
+                                if (confirm('এই লেনদেনটি মুছে ফেলতে চান?')) {
+                                  handleDeletePayment(index); 
+                                }
+                              }}
+                              className="p-1.5 text-red-500 hover:bg-red-50 rounded-xl transition-all active:scale-90 cursor-pointer"
+                              title="লেনদেনটি মুছুন"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                      </div>
+                    );
+                })}
+            </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="absolute bottom-0 left-0 right-0 p-3 bg-white border-t flex gap-3">
-            <button 
-                onClick={() => { setTransactionType('RECEIVED'); setIsTransactionOpen(true); }}
-                className="flex-1 bg-emerald-600 text-white text-base font-extrabold py-3.5 rounded-full shadow-lg">আমি পাব</button>
-            <button 
-                onClick={() => { setTransactionType('GAVE'); setIsTransactionOpen(true); }}
-                className="flex-1 bg-red-500 text-white text-base font-extrabold py-3.5 rounded-full shadow-lg">সে পাবে</button>
+        {/* Footer Actions - Decoupled 2x2 Grid of Actions */}
+        <div className="absolute bottom-0 left-0 right-0 p-3 bg-white border-t flex flex-col gap-2 z-10">
+            {(selectedDebtor.contactType || (selectedDebtor.pawna > selectedDebtor.deyna ? 'PAWNA' : selectedDebtor.deyna > selectedDebtor.pawna ? 'DEYNA' : 'PAWNA')) === 'PAWNA' ? (
+              <div className="flex gap-2">
+                  <button 
+                      onClick={() => { setTransactionType('PAWNA'); setIsTransactionOpen(true); }}
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black py-3.5 rounded-full shadow-md transition-all active:scale-95 flex flex-col items-center justify-center gap-0.5">
+                      <span>আমি পাবো</span>
+                      <span className="text-[8px] font-medium opacity-80">(পাওনা যোগ)</span>
+                  </button>
+                  <button 
+                      onClick={() => { setTransactionType('ADAY'); setIsTransactionOpen(true); }}
+                      className="flex-1 bg-teal-600 hover:bg-teal-700 text-white text-xs font-black py-3.5 rounded-full shadow-md transition-all active:scale-95 flex flex-col items-center justify-center gap-0.5">
+                      <span>টাকা পেলাম</span>
+                      <span className="text-[8px] font-medium opacity-80">(আদায়/পরিশোধ)</span>
+                  </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                  <button 
+                      onClick={() => { setTransactionType('DEYNA'); setIsTransactionOpen(true); }}
+                      className="flex-1 bg-red-500 hover:bg-red-600 text-white text-xs font-black py-3.5 rounded-full shadow-md transition-all active:scale-95 flex flex-col items-center justify-center gap-0.5">
+                      <span>সে পাবে</span>
+                      <span className="text-[8px] font-medium opacity-80">(দেনা যোগ)</span>
+                  </button>
+                  <button 
+                      onClick={() => { setTransactionType('PORISHODH'); setIsTransactionOpen(true); }}
+                      className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black py-3.5 rounded-full shadow-md transition-all active:scale-95 flex flex-col items-center justify-center gap-0.5">
+                      <span>টাকা দিলাম</span>
+                      <span className="text-[8px] font-medium opacity-80">(পরিশোধ)</span>
+                  </button>
+              </div>
+            )}
         </div>
         
         {/* Transaction Modal */}
@@ -461,15 +762,27 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
                 <div className="bg-white rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 duration-300">
                     <div className="p-6">
-                        <div className="flex bg-slate-100 p-1 rounded-full mb-6">
-                            <button 
-                                onClick={() => setTransactionType('RECEIVED')} 
-                                className={`flex-1 text-base font-extrabold py-3 rounded-full transition-all ${transactionType === 'RECEIVED' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-500'}`}
-                            >আমি পাব</button>
-                            <button 
-                                onClick={() => setTransactionType('GAVE')} 
-                                className={`flex-1 text-base font-extrabold py-3 rounded-full transition-all ${transactionType === 'GAVE' ? 'bg-red-500 text-white shadow-md' : 'text-slate-500'}`}
-                            >সে পাবে</button>
+                        <div className="text-center mb-6">
+                            {transactionType === 'PAWNA' && (
+                                <div className="inline-block px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-extrabold">
+                                    আমি পাবো (নতুন পাওনা এন্ট্রি)
+                                </div>
+                            )}
+                            {transactionType === 'ADAY' && (
+                                <div className="inline-block px-4 py-1.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 text-sm font-extrabold">
+                                    আদায় পেলাম (টাকা আদায় এন্ট্রি)
+                                </div>
+                            )}
+                            {transactionType === 'DEYNA' && (
+                                <div className="inline-block px-4 py-1.5 rounded-full bg-red-50 border border-red-200 text-red-600 text-sm font-extrabold">
+                                    সে পাবে (নতুন দেনা এন্ট্রি)
+                                </div>
+                            )}
+                            {transactionType === 'PORISHODH' && (
+                                <div className="inline-block px-4 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-sm font-extrabold">
+                                    পরিশোধ করলাম (টাকা পরিশোধ এন্ট্রি)
+                                </div>
+                            )}
                         </div>
                         <div className="flex justify-between items-center mb-4">
                             <p className="text-slate-500 text-xs">সময়: {new Date().toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }) + ", " + new Date().toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit' })}</p>
@@ -525,11 +838,121 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
                         
                         <div className="flex gap-4 mt-8">
                             <button onClick={() => setIsTransactionOpen(false)} className="flex-1 text-slate-500 font-bold py-3">বাতিল</button>
-                            <button onClick={handleTransaction} className="flex-1 bg-emerald-600 text-white font-bold py-3 rounded-2xl shadow-lg">সেভ</button>
+                            <button 
+                              onClick={handleTransaction} 
+                              className={`flex-1 text-white font-bold py-3 rounded-2xl shadow-lg transition-all ${
+                                transactionType === 'PAWNA' ? 'bg-emerald-600 hover:bg-emerald-700' :
+                                transactionType === 'ADAY' ? 'bg-teal-600 hover:bg-teal-700' :
+                                transactionType === 'DEYNA' ? 'bg-red-500 hover:bg-red-600' :
+                                'bg-indigo-600 hover:bg-indigo-700'
+                              }`}
+                            >
+                              সেভ
+                            </button>
                         </div>
                     </div>
                 </div>
             </div>
+        )}
+
+        {/* Edit Debtor Modal */}
+        {isEditOpen && selectedDebtor && (
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-250">
+            <div className="bg-white rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl animate-in zoom-in-95 duration-250">
+              {/* Modal Header */}
+              <div className="flex flex-col items-center p-6 pb-2">
+                  <div className="w-24 h-24 bg-slate-50 rounded-full flex items-center justify-center relative mb-4 border border-slate-100 shadow-inner group">
+                      {editImageUrl ? (
+                        <img src={editImageUrl} alt="Debtor" className="w-full h-full rounded-full object-cover" />
+                      ) : (
+                        <div className="text-slate-300 flex flex-col items-center gap-1">
+                          <User className="w-8 h-8" />
+                          <span className="text-[9px] font-bold text-slate-400">ছবি পরিবর্তন</span>
+                        </div>
+                      )}
+                      <input type="file" accept="image/*" className="absolute inset-0 opacity-0 cursor-pointer" onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => resizeImage(reader.result as string).then(setEditImageUrl);
+                              reader.readAsDataURL(e.target.files[0]);
+                          }
+                      }} />
+                  </div>
+                  <p className="text-[10px] text-slate-400 text-center font-medium">গ্রাহকের তথ্য পরিবর্তন করুন</p>
+              </div>
+              
+              <form onSubmit={handleEditSubmit} className="p-5 space-y-4 text-xs">
+                <div className="flex items-center gap-3 border-b border-slate-100 pb-2">
+                  <User className="w-4 h-4 text-slate-400" />
+                  <input type="text" required placeholder="নাম *" value={editName} onChange={(e) => setEditName(e.target.value)} className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
+                </div>
+
+                <div className="flex items-center gap-3 border-b border-slate-100 pb-2">
+                  <Phone className="w-4 h-4 text-slate-400" />
+                  <input type="text" placeholder="মোবাইল" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
+                </div>
+
+                <div className="flex items-center gap-3 border-b border-slate-100 pb-2">
+                  <div className="text-slate-400 font-bold text-sm">👪</div>
+                  <input type="text" placeholder="সম্পর্ক" value={editRelation} onChange={(e) => setEditRelation(e.target.value)} className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
+                </div>
+
+                <div className="flex items-center gap-3 border-b border-slate-100 pb-2">
+                  <MapPin className="w-4 h-4 text-slate-400" />
+                  <input type="text" placeholder="ঠিকানা" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
+                </div>
+
+                {/* Type selection inside Edit Debtor */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold text-slate-500 block">গ্রাহকের ধরণ:</span>
+                  <div className="flex gap-2 bg-slate-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setEditContactType('PAWNA')}
+                      className={`flex-1 py-1.5 text-[10px] font-extrabold rounded-lg transition-all ${
+                        editContactType === 'PAWNA' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
+                      }`}
+                    >
+                      আমি পাবো (পাওনা)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditContactType('DEYNA')}
+                      className={`flex-1 py-1.5 text-[10px] font-extrabold rounded-lg transition-all ${
+                        editContactType === 'DEYNA' ? 'bg-white text-red-600 shadow-sm' : 'text-slate-500'
+                      }`}
+                    >
+                      সে পাবে (দেনা)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex gap-4 pt-4">
+                  <button type="button" onClick={() => setIsEditOpen(false)} className="flex-1 text-slate-500 font-medium py-2 rounded-2xl hover:bg-slate-50">বাতিল</button>
+                  <button type="submit" className="flex-1 bg-purple-600 text-white font-semibold py-3 px-6 rounded-2xl shadow-lg shadow-purple-200">সেভ করুন</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Full-Screen Image Viewer Modal */}
+        {activeViewerImage && (
+          <div 
+            className="absolute inset-0 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 z-[9999] animate-in fade-in duration-300 select-none"
+            onClick={() => setActiveViewerImage(null)}
+          >
+            <button 
+              onClick={() => setActiveViewerImage(null)} 
+              className="absolute top-4 right-4 bg-white/20 text-white hover:bg-white/30 p-2.5 rounded-full z-[10000] cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="max-w-full max-h-[80vh] rounded-3xl overflow-hidden border border-white/10 shadow-2xl relative">
+              <img src={activeViewerImage} alt="Full Size Memo" className="max-w-full max-h-[80vh] object-contain" />
+            </div>
+            <p className="text-white/70 text-xs mt-4 font-semibold">ট্যাপ করে বন্ধ করুন</p>
+          </div>
         )}
       </div>
     );
@@ -579,18 +1002,48 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
           <div className="relative flex-1">
             <input
               type="text"
-              placeholder="নাম বা বিবরণ দিয়ে খুঁজুন..."
+              placeholder="নাম দিয়ে খুঁজুন..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-slate-100 border border-slate-200 p-3 rounded-full pl-10 text-xs text-slate-700 shadow-sm outline-none focus:bg-white focus:border-primary-green transition-all"
             />
             <div className="absolute left-3 top-3.5 text-slate-400">🔍</div>
           </div>
-          <button className="bg-slate-100 p-3 rounded-full text-slate-600"><div className="w-5 h-5 flex items-center justify-center">▼</div></button>
-          <button className="bg-slate-100 p-3 rounded-full text-slate-600"><div className="w-5 h-5 flex items-center justify-center">≡</div></button>
+        </div>
+
+        {/* Custom Segmented Tabs */}
+        <div className="bg-slate-200/60 p-1.5 rounded-2xl flex gap-1 shadow-inner">
+          <button
+            onClick={() => { playClickSound(); setActiveTab('PAWNA'); }}
+            className={`flex-1 py-3 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === 'PAWNA'
+                ? 'bg-white text-emerald-750 shadow-md scale-[1.02]'
+                : 'text-slate-600 hover:bg-slate-100/50'
+            }`}
+          >
+            <span>আমি পাবো (পাওনা খাতা)</span>
+            <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-md font-bold">
+              {toBengaliDigit(debtors.filter(d => (d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA')) === 'PAWNA').length.toString())}
+            </span>
+          </button>
+          <button
+            onClick={() => { playClickSound(); setActiveTab('DEYNA'); }}
+            className={`flex-1 py-3 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
+              activeTab === 'DEYNA'
+                ? 'bg-white text-red-600 shadow-md scale-[1.02]'
+                : 'text-slate-600 hover:bg-slate-100/50'
+            }`}
+          >
+            <span>সে পাবে (দেনা খাতা)</span>
+            <span className="text-[10px] bg-red-100 text-red-750 px-1.5 py-0.5 rounded-md font-bold">
+              {toBengaliDigit(debtors.filter(d => (d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA')) === 'DEYNA').length.toString())}
+            </span>
+          </button>
         </div>
 
         {/* Add Debtor Button */}
         <button
-          onClick={() => { playClickSound(); setIsAddOpen(true); }}
+          onClick={() => { playClickSound(); setAddContactType(activeTab); setOpeningBalance(''); setIsAddOpen(true); }}
           className="fixed bottom-6 right-6 bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-full shadow-lg z-40 active:scale-95 transition-all"
         >
           <UserPlus className="w-6 h-6" />
@@ -598,43 +1051,71 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
 
         {/* Borrower directories list */}
         <div className="space-y-3">
-          {debtors.map((d) => {
-            const balance = d.deyna - d.pawna;
-            return (
-              <div 
-                key={d.id}
-                onClick={() => { setSelectedDebtor(d); }}
-                className={`rounded-2xl p-3 shadow-xs relative hover:shadow-md transition-all flex gap-3 cursor-pointer border ${balance > 0 ? 'bg-[#FFF5F5] border-red-100' : 'bg-[#F0F9FF] border-blue-100'}`}
-              >
-                {d.imageUrl ? (
-                  <img src={d.imageUrl} alt={d.name} className="w-12 h-12 rounded-full object-cover shrink-0" />
-                ) : (
-                  <div className="w-12 h-12 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-lg shrink-0">
-                    {d.name.charAt(0)}
-                  </div>
-                )}
-                <div className="flex-1 flex justify-between items-center">
-                  <div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h4 className="font-bold text-sm text-slate-800">{d.name}</h4>
-                      {d.relation && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 bg-slate-200/80 text-slate-750 rounded-md border border-slate-300">
-                          {d.relation}
-                        </span>
-                      )}
+          {debtors
+            .filter((d) => {
+              const type = d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA');
+              if (type !== activeTab) return false;
+              if (!searchQuery.trim()) return true;
+              return d.name.toLowerCase().includes(searchQuery.toLowerCase()) || d.phone.includes(searchQuery);
+            })
+            .map((d) => {
+              const amountVal = activeTab === 'PAWNA' ? d.pawna : d.deyna;
+              return (
+                <div 
+                  key={d.id}
+                  onClick={() => { setSelectedDebtor(d); }}
+                  className={`rounded-2xl p-3 shadow-xs relative hover:shadow-md transition-all flex gap-3 cursor-pointer border ${
+                    activeTab === 'DEYNA' 
+                      ? 'bg-[#FFF5F5] border-red-100 hover:border-red-200' 
+                      : 'bg-[#F0F9FF] border-blue-100 hover:border-blue-200'
+                  }`}
+                >
+                  {d.imageUrl ? (
+                    <img src={d.imageUrl} alt={d.name} className="w-12 h-12 rounded-full object-cover shrink-0" />
+                  ) : (
+                    <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg shrink-0 ${
+                      activeTab === 'DEYNA' ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'
+                    }`}>
+                      {d.name.charAt(0)}
                     </div>
-                    <div className="flex items-center gap-2 mt-1">
-                        <p className="text-[10px] text-slate-500 flex items-center gap-1"><Phone className="w-3 h-3" /> {toBengaliDigit(d.phone)}</p>
-                        <p className="text-[10px] text-slate-500 flex items-center gap-1"><MapPin className="w-3 h-3" /> {d.address}</p>
+                  )}
+                  <div className="flex-1 flex justify-between items-center">
+                    <div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="font-bold text-sm text-slate-800">{d.name}</h4>
+                        {d.relation && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 bg-slate-200/80 text-slate-750 rounded-md border border-slate-300">
+                            {d.relation}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 font-bold">
+                          <p className="text-[10px] text-slate-600 flex items-center gap-1"><Phone className="w-3 h-3" /> {toBengaliDigit(d.phone)}</p>
+                          <p className="text-[10px] text-slate-600 flex items-center gap-1"><MapPin className="w-3 h-3" /> {d.address}</p>
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right">
-                    <p className={`font-mono font-black text-sm ${balance > 0 ? 'text-red-600' : 'text-blue-600'}`}>৳ {toBengaliDigit(Math.abs(balance).toString())}</p>
+                    <div className="text-right">
+                      <p className={`font-mono font-black text-sm ${activeTab === 'DEYNA' ? 'text-red-600' : 'text-blue-600'}`}>
+                        ৳ {toBengaliDigit(amountVal.toFixed(1))}
+                      </p>
+                      <span className="text-[9px] font-bold text-slate-500 block">
+                        {activeTab === 'DEYNA' ? 'সে পাবে' : 'আমি পাবো'}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          {debtors.filter((d) => {
+            const type = d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA');
+            return type === activeTab;
+          }).length === 0 && (
+            <div className="text-center py-12 px-4 bg-white rounded-3xl border border-slate-100">
+              <span className="text-3xl block mb-2">📒</span>
+              <p className="text-slate-500 text-xs font-bold">কোনো হিসাব পাওয়া যায়নি।</p>
+              <p className="text-slate-400 text-[10px] mt-1">নিচের যোগ চিহ্নে ট্যাপ করে নতুন হিসাব যোগ করুন।</p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -686,9 +1167,44 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
                 <input type="text" placeholder="ঠিকানা" value={address} onChange={(e) => setAddress(e.target.value)} className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
               </div>
 
-              <div className="flex items-center gap-3 border-b border-slate-100 pb-2">
-                <Mail className="w-4 h-4 text-slate-400" />
-                <input type="email" placeholder="ই-মেইল" className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
+              {/* Type selection inside Add Debtor */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-bold text-slate-500 block">গ্রাহকের ধরণ:</span>
+                <div className="flex gap-2 bg-slate-100 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setAddContactType('PAWNA')}
+                    className={`flex-1 py-1.5 text-[10px] font-extrabold rounded-lg transition-all ${
+                      addContactType === 'PAWNA' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
+                    }`}
+                  >
+                    আমি পাবো (পাওনা)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddContactType('DEYNA')}
+                    className={`flex-1 py-1.5 text-[10px] font-extrabold rounded-lg transition-all ${
+                      addContactType === 'DEYNA' ? 'bg-white text-red-600 shadow-sm' : 'text-slate-500'
+                    }`}
+                  >
+                    সে পাবে (দেনা)
+                  </button>
+                </div>
+              </div>
+
+              {/* Initial Balance Input */}
+              <div className="flex flex-col gap-1 border-b border-slate-100 pb-2">
+                <span className="text-[10px] font-bold text-slate-500">শুরুর ব্যালেন্স (ঐচ্ছিক):</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-slate-400 font-extrabold text-sm">৳</span>
+                  <input
+                    type="number"
+                    placeholder="০.০০"
+                    value={openingBalance}
+                    onChange={(e) => setOpeningBalance(e.target.value)}
+                    className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300 font-mono font-bold"
+                  />
+                </div>
               </div>
 
               <div className="flex gap-4 pt-4">
@@ -745,6 +1261,31 @@ export default function DebtsScreen({ debtors, onAddDebtor, onDeleteDebtor, onUp
               <div className="flex items-center gap-3 border-b border-slate-100 pb-2">
                 <MapPin className="w-4 h-4 text-slate-400" />
                 <input type="text" placeholder="ঠিকানা" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} className="w-full text-slate-800 outline-none p-1 placeholder:text-slate-300" />
+              </div>
+
+              {/* Type selection inside Edit Debtor */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-bold text-slate-500 block">গ্রাহকের ধরণ:</span>
+                <div className="flex gap-2 bg-slate-100 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setEditContactType('PAWNA')}
+                    className={`flex-1 py-1.5 text-[10px] font-extrabold rounded-lg transition-all ${
+                      editContactType === 'PAWNA' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
+                    }`}
+                  >
+                    আমি পাবো (পাওনা)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditContactType('DEYNA')}
+                    className={`flex-1 py-1.5 text-[10px] font-extrabold rounded-lg transition-all ${
+                      editContactType === 'DEYNA' ? 'bg-white text-red-600 shadow-sm' : 'text-slate-500'
+                    }`}
+                  >
+                    সে পাবে (দেনা)
+                  </button>
+                </div>
               </div>
 
               <div className="flex gap-4 pt-4">

@@ -20,7 +20,8 @@ try {
   const cacheSettings = {
     localCache: persistentLocalCache({
       tabManager: persistentMultipleTabManager()
-    })
+    }),
+    ignoreUndefinedProperties: true
   };
   dbInstance = firebaseConfig.firestoreDatabaseId 
     ? initializeFirestore(app, cacheSettings, firebaseConfig.firestoreDatabaseId) 
