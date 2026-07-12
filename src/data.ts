@@ -20,6 +20,9 @@ export const INITIAL_PROFILE: UserProfile = {
   isPremium: true,
   language: 'BN',
   darkMode: false,
+  themeColor: 'EMERALD',
+  activeLedger: 'PERSONAL',
+  visibleWidgets: ['summary', 'rent'],
 };
 
 export const INITIAL_NOTES: Note[] = [];

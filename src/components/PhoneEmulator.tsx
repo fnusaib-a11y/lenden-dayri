@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Home, DollarSign, BarChart3, Bell, User, X, ChevronRight, Sparkles, 
   MessageSquare, Smartphone, Volume2, Landmark, HelpCircle, 
-  Menu, Info, Eye, ArrowRight, AppWindow, ShieldAlert, Calculator
+  Menu, Info, Eye, ArrowRight, AppWindow, ShieldAlert, Calculator,
+  Crown, Lock
 } from 'lucide-react';
 
 import { 
@@ -18,7 +19,7 @@ import {
   INITIAL_BANNERS 
 } from '../data';
 
-import { playClickSound, toBengaliDigit } from '../utils';
+import { playClickSound, toBengaliDigit, getThemeBgClass, getThemeTextClass, getThemeBorderClass, getThemeBorderLightClass, getThemeHoverClass, getThemeLightBgClass } from '../utils';
 import { uploadBackupToDrive, fetchBackupFromDrive, HisebiBackupData } from '../utils/googleDriveService';
 
 // Import Firebase auth and services
@@ -60,6 +61,7 @@ import AdminPanel from './AdminPanel';
 import ProfileScreen from './ProfileScreen';
 import PrivacyPolicyScreen from './PrivacyPolicyScreen';
 import CustomerPortalScreen from './CustomerPortalScreen';
+import PremiumScreen from './PremiumScreen';
 
 // Import IndexedDB Offline Queue
 import { saveToOfflineQueue, syncOfflineData } from '../utils/indexedDB';
@@ -72,6 +74,26 @@ interface PhoneEmulatorProps {
   resetTrigger: number;
   isEmulatorMode?: boolean;
 }
+
+export interface FeatureConfig {
+  isDeynaPawnaPremium: boolean;
+  isSavingsPremium: boolean;
+  isBudgetPremium: boolean;
+  isMarketCalcPremium: boolean;
+  isNotebookPremium: boolean;
+  isSmsGatewayPremium: boolean;
+  isShopBusinessPremium: boolean;
+}
+
+export const DEFAULT_FEATURE_CONFIG: FeatureConfig = {
+  isDeynaPawnaPremium: true,
+  isSavingsPremium: true,
+  isBudgetPremium: true,
+  isMarketCalcPremium: false,
+  isNotebookPremium: false,
+  isSmsGatewayPremium: true,
+  isShopBusinessPremium: false,
+};
 
 export default function PhoneEmulator({
   externalNotiMsg,
@@ -91,12 +113,40 @@ export default function PhoneEmulator({
     }
   });
   const [currentScreen, setCurrentScreen] = useState<ActiveScreen>('HOME');
+  const [featureConfig, setFeatureConfig] = useState<FeatureConfig>(DEFAULT_FEATURE_CONFIG);
+  const [showPremiumModal, setShowPremiumModal] = useState<string | null>(null);
+  const [isPinUnlocked, setIsPinUnlocked] = useState<boolean>(false);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [pinError, setPinError] = useState<string | null>(null);
 
   const navigateScreen = (screen: ActiveScreen) => {
-    if (profile.role === 'EMPLOYEE' && ['DEYNA_PAWNA', 'SAVINGS', 'BUDGET', 'ADMIN'].includes(screen)) {
-      setActiveNotification("⚠️ দুঃখিত, কর্মচারী মোডে এই ফিচারটি লক করা আছে।");
+    const isUserPremium = profile.isPremium || isVip;
+
+    if (screen === 'DEYNA_PAWNA' && featureConfig.isDeynaPawnaPremium && !isUserPremium) {
+      setShowPremiumModal("দেনা পাওনা খাতা");
       return;
     }
+    if (screen === 'SAVINGS' && featureConfig.isSavingsPremium && !isUserPremium) {
+      setShowPremiumModal("সঞ্চয়ী হিসাব খাত");
+      return;
+    }
+    if (screen === 'BUDGET' && featureConfig.isBudgetPremium && !isUserPremium) {
+      setShowPremiumModal("বাজেট টার্গেট");
+      return;
+    }
+    if (screen === 'MARKET_CALC' && featureConfig.isMarketCalcPremium && !isUserPremium) {
+      setShowPremiumModal("বাজার ক্যালকুলেটর");
+      return;
+    }
+    if (screen === 'NOTEBOOK' && featureConfig.isNotebookPremium && !isUserPremium) {
+      setShowPremiumModal("নোটবুক মেমো");
+      return;
+    }
+    if (screen === 'SHOP_BUSINESS' && featureConfig.isShopBusinessPremium && !isUserPremium) {
+      setShowPremiumModal("দোকান ও ব্যবসা হিসাব");
+      return;
+    }
+
     setCurrentScreen(screen);
   };
   const [shopBusinessTab, setShopBusinessTab] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due'>('rent');
@@ -117,9 +167,85 @@ export default function PhoneEmulator({
   const [lastDriveSync, setLastDriveSync] = useState<string | null>(null);
 
   // Core Synced Data Stores
-  const [profile, setProfile] = useState<UserProfile>(INITIAL_PROFILE);
-  const [notes, setNotes] = useState<Note[]>(INITIAL_NOTES);
-  const [banks, setBanks] = useState<BankAccount[]>(INITIAL_BANKS);
+  const [profile, setProfile] = useState<UserProfile>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_profile');
+      return saved ? { ...INITIAL_PROFILE, ...JSON.parse(saved) } : INITIAL_PROFILE;
+    } catch {
+      return INITIAL_PROFILE;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('hisebi_profile', JSON.stringify(profile));
+    } catch (err) {
+      console.error("Error saving profile to localStorage:", err);
+    }
+  }, [profile]);
+
+  const [packageConfig, setPackageConfig] = useState<any>(null);
+
+  // Listen to dynamic premium packages config in real-time
+  useEffect(() => {
+    try {
+      const unsubscribe = onSnapshot(doc(db, 'banners', 'package_config'), (snapshot) => {
+        if (snapshot.exists()) {
+          setPackageConfig(snapshot.data());
+        }
+      });
+      return unsubscribe;
+    } catch (err) {
+      console.error("Package config read error in PhoneEmulator:", err);
+    }
+  }, []);
+
+  // Automatic Premium Expiration Check
+  useEffect(() => {
+    if (userId && profile.isPremium && profile.premiumExpiresAt) {
+      const expiry = new Date(profile.premiumExpiresAt);
+      const now = new Date();
+      if (expiry < now) {
+        // Expiration reached! Update Firestore
+        const updatedProfile = { 
+          ...profile, 
+          isPremium: false, 
+          premiumExpiresAt: "" 
+        };
+        setProfile(updatedProfile);
+        saveUserProfile(userId, updatedProfile)
+          .then(() => {
+            setActiveNotification("⚠️ আপনার প্রিমিয়াম মেম্বারশিপের মেয়াদ শেষ হয়েছে! অনুগ্রহ করে নতুন প্যাকেজ ক্রয় করুন।");
+          })
+          .catch(console.error);
+      }
+    }
+  }, [profile.isPremium, profile.premiumExpiresAt, userId]);
+
+  const [notes, setNotes] = useState<Note[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_notes');
+      return saved ? JSON.parse(saved) : INITIAL_NOTES;
+    } catch {
+      return INITIAL_NOTES;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_notes', JSON.stringify(notes));
+  }, [notes]);
+
+  const [banks, setBanks] = useState<BankAccount[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_banks');
+      return saved ? JSON.parse(saved) : INITIAL_BANKS;
+    } catch {
+      return INITIAL_BANKS;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_banks', JSON.stringify(banks));
+  }, [banks]);
+
   const [transactions, setTransactions] = useState<Transaction[]>(() => {
     try {
       const saved = localStorage.getItem('hisebi_transactions');
@@ -128,22 +254,113 @@ export default function PhoneEmulator({
       return INITIAL_TRANSACTIONS;
     }
   });
-  
   useEffect(() => {
     localStorage.setItem('hisebi_transactions', JSON.stringify(transactions));
   }, [transactions]);
-  const [debtors, setDebtors] = useState<DebtorCreditor[]>(INITIAL_DEBTORS_CREDITORS);
-  const [budgets, setBudgets] = useState<Budget[]>(INITIAL_BUDGETS);
-  const [alarms, setAlarms] = useState<Alarm[]>(INITIAL_ALARMS);
-  const [checklist, setChecklist] = useState<ChecklistItem[]>(INITIAL_CHECKLIST);
-  const [rentRecords, setRentRecords] = useState<RentRecord[]>([]);
-  const [utilityBills, setUtilityBills] = useState<ElectricityBill[]>([]);
-  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
-  const [buySellRecords, setBuySellRecords] = useState<BuySellRecord[]>([
-    { id: 'bs1', itemName: 'খাতা', amount: 80, type: 'BUY', date: '04/02/2025', quantity: '২০ টি' },
-    { id: 'bs2', itemName: 'কলম', amount: 800, type: 'SELL', date: '04/02/2025', quantity: '০৫ টি' },
-    { id: 'bs3', itemName: 'কলম', amount: 10, type: 'BUY', date: '04/02/2025', quantity: '১ টি' },
-  ]);
+
+  const [debtors, setDebtors] = useState<DebtorCreditor[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_debtors');
+      return saved ? JSON.parse(saved) : INITIAL_DEBTORS_CREDITORS;
+    } catch {
+      return INITIAL_DEBTORS_CREDITORS;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_debtors', JSON.stringify(debtors));
+  }, [debtors]);
+
+  const [budgets, setBudgets] = useState<Budget[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_budgets');
+      return saved ? JSON.parse(saved) : INITIAL_BUDGETS;
+    } catch {
+      return INITIAL_BUDGETS;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_budgets', JSON.stringify(budgets));
+  }, [budgets]);
+
+  const [alarms, setAlarms] = useState<Alarm[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_alarms');
+      return saved ? JSON.parse(saved) : INITIAL_ALARMS;
+    } catch {
+      return INITIAL_ALARMS;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_alarms', JSON.stringify(alarms));
+  }, [alarms]);
+
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_checklist');
+      return saved ? JSON.parse(saved) : INITIAL_CHECKLIST;
+    } catch {
+      return INITIAL_CHECKLIST;
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_checklist', JSON.stringify(checklist));
+  }, [checklist]);
+
+  const [rentRecords, setRentRecords] = useState<RentRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_rent_records');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_rent_records', JSON.stringify(rentRecords));
+  }, [rentRecords]);
+
+  const [utilityBills, setUtilityBills] = useState<ElectricityBill[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_utility_bills');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_utility_bills', JSON.stringify(utilityBills));
+  }, [utilityBills]);
+
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_inventory_items');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_inventory_items', JSON.stringify(inventoryItems));
+  }, [inventoryItems]);
+
+  const [buySellRecords, setBuySellRecords] = useState<BuySellRecord[]>(() => {
+    try {
+      const saved = localStorage.getItem('hisebi_buy_sell_records');
+      return saved ? JSON.parse(saved) : [
+        { id: 'bs1', itemName: 'খাতা', amount: 80, type: 'BUY', date: '04/02/2025', quantity: '২০ টি' },
+        { id: 'bs2', itemName: 'কলম', amount: 800, type: 'SELL', date: '04/02/2025', quantity: '০৫ টি' },
+        { id: 'bs3', itemName: 'কলম', amount: 10, type: 'BUY', date: '04/02/2025', quantity: '১ টি' },
+      ];
+    } catch {
+      return [
+        { id: 'bs1', itemName: 'খাতা', amount: 80, type: 'BUY', date: '04/02/2025', quantity: '২০ টি' },
+        { id: 'bs2', itemName: 'কলম', amount: 800, type: 'SELL', date: '04/02/2025', quantity: '০৫ টি' },
+        { id: 'bs3', itemName: 'কলম', amount: 10, type: 'BUY', date: '04/02/2025', quantity: '১ টি' },
+      ];
+    }
+  });
+  useEffect(() => {
+    localStorage.setItem('hisebi_buy_sell_records', JSON.stringify(buySellRecords));
+  }, [buySellRecords]);
 
   // Local simulated push notifications list
   const [activeNotification, setActiveNotification] = useState<string | null>(null);
@@ -304,6 +521,29 @@ export default function PhoneEmulator({
   useEffect(() => {
     testFirestoreConnection();
 
+    // Load dynamic feature gates in real-time
+    let unsubFeatureGates = () => {};
+    try {
+      unsubFeatureGates = onSnapshot(doc(db, 'banners', 'feature_config'), (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          setFeatureConfig({
+            isDeynaPawnaPremium: data.isDeynaPawnaPremium !== false,
+            isSavingsPremium: data.isSavingsPremium !== false,
+            isBudgetPremium: data.isBudgetPremium !== false,
+            isMarketCalcPremium: !!data.isMarketCalcPremium,
+            isNotebookPremium: !!data.isNotebookPremium,
+            isSmsGatewayPremium: data.isSmsGatewayPremium !== false,
+            isShopBusinessPremium: !!data.isShopBusinessPremium,
+          });
+        }
+      }, (err) => {
+        console.error("Feature gates load error:", err);
+      });
+    } catch (err) {
+      console.error("Feature gates setup error:", err);
+    }
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       if (user) {
         setUserId(user.uid);
@@ -313,10 +553,22 @@ export default function PhoneEmulator({
         setSyncError(null);
 
         try {
-          const userProf = await getOrCreateUserProfile(user.uid, user.displayName || 'সম্মানিত হিসাবরক্ষক');
+          const pendingName = localStorage.getItem('hisebi_auth_pending_name') || user.displayName || 'সম্মানিত হিসাবরক্ষক';
+          localStorage.removeItem('hisebi_auth_pending_name');
+          const userProf = await getOrCreateUserProfile(user.uid, pendingName);
           let finalProfile = userProf;
+          if (finalProfile.visibleWidgets) {
+              const cleanedWidgets = finalProfile.visibleWidgets.filter(w => w !== 'wallet' && w !== 'yearly_summary');
+              if (!cleanedWidgets.includes('summary')) {
+                  cleanedWidgets.push('summary');
+              }
+              if (JSON.stringify(cleanedWidgets) !== JSON.stringify(finalProfile.visibleWidgets)) {
+                  finalProfile = { ...finalProfile, visibleWidgets: cleanedWidgets };
+                  await saveUserProfile(user.uid, finalProfile);
+              }
+          }
           if ((user.email === 'rupshamediacenter@gmail.com' || user.email === 'fnusaib@gmail.com') && userProf.isAdmin !== true) {
-              finalProfile = { ...userProf, isAdmin: true };
+              finalProfile = { ...finalProfile, isAdmin: true };
               await saveUserProfile(user.uid, finalProfile);
           }
           if (!userProf.email && user.email) {
@@ -378,11 +630,23 @@ export default function PhoneEmulator({
 
         const unsubProfile = subscribeToProfile(user.uid, (updatedProfile) => {
           if (updatedProfile) {
-            setProfile(updatedProfile);
+            let finalProf = { ...updatedProfile };
+            if (finalProf.visibleWidgets) {
+              const cleanedWidgets = finalProf.visibleWidgets.filter(w => w !== 'wallet' && w !== 'yearly_summary');
+              if (!cleanedWidgets.includes('summary')) {
+                cleanedWidgets.push('summary');
+              }
+              if (JSON.stringify(cleanedWidgets) !== JSON.stringify(finalProf.visibleWidgets)) {
+                finalProf.visibleWidgets = cleanedWidgets;
+                saveUserProfile(user.uid, finalProf).catch(console.error);
+              }
+            }
+            setProfile(finalProf);
           }
         }, (err) => setSyncError(err.message));
 
         return () => {
+          unsubFeatureGates();
           unsubNotes();
           unsubTx();
           unsubBanks();
@@ -397,12 +661,13 @@ export default function PhoneEmulator({
           unsubProfile();
         };
       } else {
-        setUserId((currentUid) => {
-          if (currentUid && currentUid.startsWith('guest_local_')) {
-            // Keep guest session
-            return currentUid;
-          }
-          
+        const cachedUid = localStorage.getItem('hisebi_auth_uid');
+        if (cachedUid) {
+          setUserId(cachedUid);
+          setIsAuthenticated(true);
+          setSyncStatus('IDLE');
+        } else {
+          setUserId(null);
           setIsAuthenticated(false);
           setProfile(INITIAL_PROFILE);
           setNotes(INITIAL_NOTES);
@@ -420,9 +685,7 @@ export default function PhoneEmulator({
             { id: 'bs2', itemName: 'কলম', amount: 800, type: 'SELL', date: '04/02/2025', quantity: '০৫ টি' },
             { id: 'bs3', itemName: 'কলম', amount: 10, type: 'BUY', date: '04/02/2025', quantity: '১ টি' },
           ]);
-          localStorage.removeItem('hisebi_auth_uid');
-          return null;
-        });
+        }
       }
     });
 
@@ -1193,13 +1456,36 @@ export default function PhoneEmulator({
     }));
   };
 
+  const isUserPremium = profile.isPremium || isVip;
+  let activeThemeColor: 'EMERALD' | 'BLUE' | 'TEAL' | 'ORANGE' | 'MAROON' = 'EMERALD';
+  if (isUserPremium) {
+    const pkg = profile.premiumPackageId;
+    if (pkg === '3_months') {
+      activeThemeColor = 'BLUE';
+    } else if (pkg === '1_year') {
+      activeThemeColor = 'TEAL';
+    } else if (pkg === '10_years') {
+      activeThemeColor = 'ORANGE';
+    } else if (pkg === 'lifetime') {
+      activeThemeColor = 'MAROON';
+    } else {
+      activeThemeColor = 'EMERALD'; // Default premium theme color
+    }
+  } else {
+    activeThemeColor = 'EMERALD';
+  }
+  const activeProfile = {
+    ...profile,
+    themeColor: activeThemeColor as any
+  };
+
   // Screen state Router loader
   const renderScreen = () => {
     switch (currentScreen) {
       case 'HOME':
         return (
           <HomeDashboard 
-            profile={profile}
+            profile={activeProfile}
             summary={summaryData}
             banners={banners}
             onNavigate={(screen) => navigateScreen(screen)}
@@ -1207,6 +1493,7 @@ export default function PhoneEmulator({
             rentRecords={rentRecords}
             isOnline={isOnline}
             onToggleOnline={() => setIsOnline(prev => !prev)}
+            featureConfig={featureConfig}
           />
         );
       case 'MARKET_CALC':
@@ -1237,7 +1524,7 @@ export default function PhoneEmulator({
             onAddTransaction={handleAddTransaction}
             onDeleteTransaction={handleDeleteTransaction}
             onBack={() => setCurrentScreen('HOME')}
-            profile={profile}
+            profile={activeProfile}
           />
         );
       case 'SAVINGS':
@@ -1294,7 +1581,7 @@ export default function PhoneEmulator({
       case 'SETTINGS':
         return (
           <SettingsScreen 
-            profile={profile}
+            profile={activeProfile}
             isAuthenticated={isAuthenticated}
             onNavigate={(screen) => navigateScreen(screen)}
             onAddNote={handleAddNote}
@@ -1340,7 +1627,7 @@ export default function PhoneEmulator({
       case 'PROFILE':
         return (
           <ProfileScreen
-            profile={profile}
+            profile={activeProfile}
             isAuthenticated={isAuthenticated}
             onUpdateProfile={async (updates) => {
               const updatedProfile = { ...profile, ...updates };
@@ -1360,14 +1647,48 @@ export default function PhoneEmulator({
               } catch (err) {
                 console.error("Sign out error:", err);
               }
-              setGoogleToken(null);
+              localStorage.removeItem('hisebi_auth_uid');
+              localStorage.removeItem('hisebi_profile');
+              localStorage.removeItem('hisebi_notes');
+              localStorage.removeItem('hisebi_banks');
+              localStorage.removeItem('hisebi_transactions');
+              localStorage.removeItem('hisebi_debtors');
+              localStorage.removeItem('hisebi_budgets');
+              localStorage.removeItem('hisebi_alarms');
+              localStorage.removeItem('hisebi_checklist');
+              localStorage.removeItem('hisebi_rent_records');
+              localStorage.removeItem('hisebi_utility_bills');
+              localStorage.removeItem('hisebi_inventory_items');
+              localStorage.removeItem('hisebi_buy_sell_records');
+
+              setUserId(null);
               setIsAuthenticated(false);
+              setProfile(INITIAL_PROFILE);
+              setNotes(INITIAL_NOTES);
+              setBanks(INITIAL_BANKS);
+              setTransactions(INITIAL_TRANSACTIONS);
+              setDebtors(INITIAL_DEBTORS_CREDITORS);
+              setBudgets(INITIAL_BUDGETS);
+              setAlarms(INITIAL_ALARMS);
+              setChecklist(INITIAL_CHECKLIST);
+              setRentRecords([]);
+              setUtilityBills([]);
+              setInventoryItems([]);
+              setBuySellRecords([
+                { id: 'bs1', itemName: 'খাতা', amount: 80, type: 'BUY', date: '04/02/2025', quantity: '২০ টি' },
+                { id: 'bs2', itemName: 'কলম', amount: 800, type: 'SELL', date: '04/02/2025', quantity: '০৫ টি' },
+                { id: 'bs3', itemName: 'কলম', amount: 10, type: 'BUY', date: '04/02/2025', quantity: '১ টি' },
+              ]);
+              setGoogleToken(null);
               setCurrentScreen('HOME');
             }}
             onLoginSuccess={(userName, uid, incomingToken, isAdmin) => {
-                setProfile(prev => ({ ...prev, name: userName, isAdmin: !!isAdmin }));
+                if (userName) {
+                  localStorage.setItem('hisebi_auth_pending_name', userName);
+                }
                 setUserId(uid);
                 setIsAuthenticated(true);
+                localStorage.setItem('hisebi_auth_uid', uid);
                 if (incomingToken) {
                   setGoogleToken(incomingToken);
                   restoreFromDrive(incomingToken);
@@ -1413,7 +1734,27 @@ export default function PhoneEmulator({
           <CustomerPortalScreen 
             onBack={() => navigateScreen('HOME')} 
             shopOwnerId={userId || 'anonymous'}
-            shopProfile={profile}
+            shopProfile={activeProfile}
+          />
+        );
+      case 'PREMIUM':
+        return (
+          <PremiumScreen
+            profile={activeProfile}
+            packageConfig={packageConfig}
+            onUpdateProfile={async (updates) => {
+              const updatedProfile = { ...profile, ...updates };
+              setProfile(updatedProfile);
+              if (userId) {
+                try {
+                  await saveUserProfile(userId, updatedProfile);
+                } catch (err) {
+                  console.error("Failed to save profile updates to database:", err);
+                }
+              }
+            }}
+            onBack={() => setCurrentScreen('HOME')}
+            onTriggerNotification={(msg) => setActiveNotification(msg)}
           />
         );
       default:
@@ -1426,6 +1767,52 @@ export default function PhoneEmulator({
       {/* Main Screen Panel with exact natural aspect ratio */}
       <div className={`w-full h-full bg-[#f0f2f0] flex flex-col relative select-none z-30 overflow-hidden ${profile.darkMode ? 'dark-mode' : ''}`}>
         
+        {/* Custom Premium Lock / feature upgrade wall modal */}
+        {showPremiumModal && (
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] select-none animate-in fade-in duration-200">
+            <div className="bg-white rounded-[2rem] p-6 shadow-2xl max-w-xs w-full border border-slate-100 text-center animate-in zoom-in-95 duration-200 space-y-5">
+              
+              {/* Premium Crown Badge oval design matching Screenshot 1 */}
+              <div className="w-18 h-18 rounded-full bg-[#FFF9EE] flex items-center justify-center mx-auto shadow-inner">
+                <Crown className="w-9 h-9 fill-[#FF9500] text-[#FF9500]" />
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="font-black text-slate-800 text-lg">প্রিমিয়াম ফিচার</h4>
+                <p className="text-xs text-slate-500 leading-relaxed px-2 font-sans">
+                  এই ফিচারটি প্রিমিয়াম। একদম অল্প টাকায় প্রিমিয়াম সকল সুবিধা উপভোগ করুন!
+                </p>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setShowPremiumModal(null);
+                    navigateScreen('PREMIUM');
+                  }}
+                  className="w-full bg-[#FF9500] hover:bg-[#E58600] text-white font-black py-3 rounded-2xl text-xs flex items-center justify-center gap-1.5 shadow-md active:scale-98 transition-all cursor-pointer font-sans"
+                >
+                  <Crown className="w-4 h-4 fill-white text-white" />
+                  <span>প্রিমিয়াম নিন</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { 
+                    playClickSound(); 
+                    setShowPremiumModal(null); 
+                  }}
+                  className="w-full bg-transparent text-slate-400 hover:text-slate-600 font-bold py-1 text-xs transition-colors cursor-pointer font-sans"
+                >
+                  পরে নেবো ইনশাআল্লাহ
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Floating Custom Notification Push toast overlay */}
         {activeNotification && (
           <div className="absolute top-9 left-2 right-2 bg-slate-900/95 backdrop-blur-md text-white px-4 py-3 rounded-2xl shadow-xl flex items-start gap-2.5 border border-white/10 z-[100] animate-slide-in select-none">
@@ -1501,8 +1888,127 @@ export default function PhoneEmulator({
         )}
 
         {/* Dynamic Screen Area Router */}
-        <div className="flex-1 overflow-hidden relative">
-          {renderScreen()}
+        <div className="flex-1 overflow-hidden relative bg-white">
+          {false ? (
+            <div className="absolute inset-0 bg-slate-900 text-white flex flex-col justify-between p-6 z-[9999] select-none animate-in fade-in duration-300">
+              {/* Lock screen top brand header */}
+              <div className="flex flex-col items-center pt-8 space-y-4">
+                <div className={`w-16 h-16 rounded-full bg-slate-800 flex items-center justify-center relative shadow-inner border border-white/5`}>
+                  <div className={`absolute inset-0 rounded-full animate-pulse bg-emerald-500/10`} />
+                  <Lock className={`w-7 h-7 text-emerald-400`} />
+                </div>
+                
+                <div className="text-center space-y-1.5">
+                  <h3 className="text-base font-black tracking-wide text-slate-100">আমার খাতা</h3>
+                  <p className="text-[10px] text-slate-400 font-medium">নিরাপত্তা পিন কোড দিয়ে অ্যাপ আনলক করুন</p>
+                </div>
+
+                {/* PIN Code Circles */}
+                <div className="flex gap-4 pt-4">
+                  {[0, 1, 2, 3].map((idx) => {
+                    const hasChar = pinInput.length > idx;
+                    return (
+                      <div
+                        key={idx}
+                        className={`w-4.5 h-4.5 rounded-full border-2 transition-all duration-150 ${
+                          pinError
+                            ? 'bg-rose-500/20 border-rose-500 scale-105'
+                            : hasChar
+                            ? `${getThemeBgClass(activeThemeColor)} border-transparent scale-110 shadow-[0_0_12px_rgba(37,165,91,0.4)]`
+                            : 'border-slate-700 bg-transparent'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                {pinError && (
+                  <p className="text-rose-400 text-[10.5px] font-bold animate-bounce pt-1">{pinError}</p>
+                )}
+              </div>
+
+              {/* Security PIN Pad keyboard */}
+              <div className="pb-8 space-y-4 max-w-[280px] mx-auto w-full">
+                <div className="grid grid-cols-3 gap-3.5">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+                    <button
+                      key={num}
+                      onClick={() => {
+                        playClickSound();
+                        setPinError(null);
+                        if (pinInput.length < 4) {
+                          const next = pinInput + num;
+                          setPinInput(next);
+                          if (next === profile.pinCode) {
+                            setIsPinUnlocked(true);
+                            setPinInput('');
+                          } else if (next.length === 4) {
+                            setTimeout(() => {
+                              setPinError('পিন কোড মেলেনি! পুনরায় চেষ্টা করুন।');
+                              setPinInput('');
+                            }, 150);
+                          }
+                        }
+                      }}
+                      className="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-800 text-lg font-black text-slate-100 flex items-center justify-center transition-all border border-white/5 shadow-xs active:scale-95 cursor-pointer"
+                    >
+                      {toBengaliDigit(num)}
+                    </button>
+                  ))}
+                  
+                  {/* Clear Key */}
+                  <button
+                    onClick={() => {
+                      playClickSound();
+                      setPinInput('');
+                      setPinError(null);
+                    }}
+                    className="h-14 rounded-2xl bg-slate-800/30 hover:bg-slate-800/55 text-[10.5px] font-black text-slate-400 flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                  >
+                    মুছুন
+                  </button>
+
+                  {/* Zero Key */}
+                  <button
+                    onClick={() => {
+                      playClickSound();
+                      setPinError(null);
+                      if (pinInput.length < 4) {
+                        const next = pinInput + '0';
+                        setPinInput(next);
+                        if (next === profile.pinCode) {
+                          setIsPinUnlocked(true);
+                          setPinInput('');
+                        } else if (next.length === 4) {
+                          setTimeout(() => {
+                            setPinError('পিন কোড মেলেনি! পুনরায় চেষ্টা করুন।');
+                            setPinInput('');
+                          }, 150);
+                        }
+                      }
+                    }}
+                    className="h-14 rounded-2xl bg-slate-800/80 hover:bg-slate-800 text-lg font-black text-slate-100 flex items-center justify-center transition-all border border-white/5 shadow-xs active:scale-95 cursor-pointer"
+                  >
+                    {toBengaliDigit(0)}
+                  </button>
+
+                  {/* Backspace Key */}
+                  <button
+                    onClick={() => {
+                      playClickSound();
+                      setPinInput((prev) => prev.slice(0, -1));
+                      setPinError(null);
+                    }}
+                    className="h-14 rounded-2xl bg-slate-800/30 hover:bg-slate-800/55 text-xs font-black text-slate-100 flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                  >
+                    ←
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            renderScreen()
+          )}
         </div>
 
         {/* Interactive Bottom Nav (replicating the Natural Tones white capsule design) */}
@@ -1512,7 +2018,7 @@ export default function PhoneEmulator({
             <button 
               onClick={() => { playClickSound(); navigateScreen('HOME'); }}
               className={`flex flex-col items-center justify-center transition-all ${
-                currentScreen === 'HOME' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
+                currentScreen === 'HOME' ? `${getThemeTextClass(activeThemeColor)} font-bold scale-105` : 'text-gray-400 hover:text-slate-600'
               }`}
             >
               <Home className="w-5 h-5" />
@@ -1523,7 +2029,7 @@ export default function PhoneEmulator({
             <button 
               onClick={() => { playClickSound(); navigateScreen('BUY_SELL'); }}
               className={`flex flex-col items-center justify-center transition-all ${
-                currentScreen === 'BUY_SELL' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
+                currentScreen === 'BUY_SELL' ? `${getThemeTextClass(activeThemeColor)} font-bold scale-105` : 'text-gray-400 hover:text-slate-600'
               }`}
             >
               <Landmark className="w-5 h-5" />
@@ -1534,7 +2040,7 @@ export default function PhoneEmulator({
             <button 
               onClick={() => { playClickSound(); navigateScreen('INCOME_EXPENSE'); }}
               className={`flex flex-col items-center justify-center transition-all ${
-                currentScreen === 'INCOME_EXPENSE' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
+                currentScreen === 'INCOME_EXPENSE' ? `${getThemeTextClass(activeThemeColor)} font-bold scale-105` : 'text-gray-400 hover:text-slate-600'
               }`}
             >
               <BarChart3 className="w-5 h-5" />
@@ -1545,7 +2051,7 @@ export default function PhoneEmulator({
             <button 
               onClick={() => { playClickSound(); navigateScreen('SETTINGS'); }}
               className={`flex flex-col items-center justify-center transition-all ${
-                currentScreen === 'SETTINGS' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
+                currentScreen === 'SETTINGS' ? `${getThemeTextClass(activeThemeColor)} font-bold scale-105` : 'text-gray-400 hover:text-slate-600'
               }`}
             >
               <User className="w-5 h-5" />
@@ -1565,7 +2071,7 @@ export default function PhoneEmulator({
                 {/* Branding green logo block inside drawer */}
                 <div 
                   onClick={() => { playClickSound(); setCurrentScreen('PROFILE'); setIsDrawerOpen(false); }}
-                  className="bg-primary-green p-4 text-white flex flex-col space-y-2 cursor-pointer hover:bg-emerald-700 transition-all border-b border-white/10"
+                  className={`${getThemeBgClass(activeThemeColor)} p-4 text-white flex flex-col space-y-2 cursor-pointer hover:opacity-90 transition-all border-b border-white/10`}
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-full border border-white/20 overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">

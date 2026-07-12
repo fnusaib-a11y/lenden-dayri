@@ -15,6 +15,9 @@ export interface UserProfile {
   smsApiKey?: string;
   smsSenderId?: string;
   smsGatewayType?: 'GREENWEB' | 'BULKSMS' | 'SMSALERT';
+  themeColor?: 'EMERALD' | 'BLUE' | 'INDIGO' | 'ORANGE' | 'SLATE';
+  activeLedger?: 'PERSONAL' | 'BUSINESS';
+  visibleWidgets?: string[];
 }
 
 export interface SummaryData {
@@ -180,4 +183,5 @@ export type ActiveScreen =
   | 'ADMIN'
   | 'PRIVACY_POLICY'
   | 'CUSTOMER_PORTAL'
-  | 'SHOP_BUSINESS';
+  | 'SHOP_BUSINESS'
+  | 'PREMIUM';

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, User, Shield, Moon, Globe, Database, HelpCircle, LogOut, CheckCircle, BellRing, Sparkles, Cloud, RefreshCw, UploadCloud, X, Star } from 'lucide-react';
 import { UserProfile } from '../types';
-import { playClickSound, toBengaliDigit } from '../utils';
+import { playClickSound, toBengaliDigit, getThemeBgClass, getThemeTextClass, getThemeLightBgClass } from '../utils';
 import { useTranslation } from 'react-i18next';
 import AuthScreen from './AuthScreen';
 
@@ -38,10 +38,6 @@ export default function SettingsScreen({
 }: SettingsScreenProps) {
   const { t, i18n } = useTranslation();
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [showExitPinPrompt, setShowExitPinPrompt] = useState(false);
-  const [exitPin, setExitPin] = useState('');
-  const [exitError, setExitError] = useState('');
-
   const [showRatingModal, setShowRatingModal] = useState(false);
   const [rating, setRating] = useState(5);
   const [hoveredRating, setHoveredRating] = useState<number | null>(null);
@@ -69,24 +65,12 @@ export default function SettingsScreen({
     setRatingSubmitted(true);
   };
 
-  const handleExitEmployeeMode = () => {
-    const correctPin = profile.pinCode || '১২৩৪';
-    if (exitPin === correctPin || exitPin === '1234') {
-      onUpdateProfile({ role: 'OWNER' });
-      setShowExitPinPrompt(false);
-      setExitPin('');
-      setExitError('');
-    } else {
-      setExitError('ভুল পিন কোড! পুনরায় চেষ্টা করুন।');
-    }
-  };
-
   return (
     <div className="flex flex-col h-full bg-slate-50 relative select-none">
       {/* App Bar */}
-      <div className="bg-primary-green px-4 py-3 text-white flex items-center justify-between shadow-md shrink-0">
+      <div className={`${getThemeBgClass(profile.themeColor)} px-4 py-3 text-white flex items-center justify-between shadow-md shrink-0`}>
         <div className="flex items-center gap-2">
-          <button onClick={onBack} className="p-1 hover:bg-emerald-700/50 rounded-full transition-all">
+          <button onClick={onBack} className={`p-1 ${profile.themeColor === 'SLATE' ? 'hover:bg-slate-700/50' : 'hover:bg-emerald-700/50'} rounded-full transition-all`}>
             <ArrowLeft className="w-5 h-5" />
           </button>
           <span className="font-semibold text-lg tracking-wide">{t('settings')}</span>
@@ -100,7 +84,7 @@ export default function SettingsScreen({
         {/* User Account Settings Group */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs divide-y divide-slate-100 text-xs">
           
-          <div className="p-3.5 bg-emerald-50/20 flex items-center gap-2 text-primary-green">
+          <div className={`p-3.5 ${getThemeLightBgClass(profile.themeColor)} flex items-center gap-2`}>
             <User className="w-4 h-4" />
             <span className="font-black">{t('profile')}</span>
           </div>
@@ -112,7 +96,7 @@ export default function SettingsScreen({
                 type="text"
                 value={profile.name}
                 onChange={(e) => onUpdateProfile({ name: e.target.value })}
-                className="w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-primary-green outline-none"
+                className={`w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-emerald-500 outline-none`}
               />
             </div>
             <div>
@@ -129,7 +113,7 @@ export default function SettingsScreen({
                     reader.readAsDataURL(e.target.files[0]);
                   }
                 }}
-                className="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100"
+                className={`w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold ${getThemeLightBgClass(profile.themeColor)} hover:opacity-85`}
               />
             </div>
             <div>
@@ -138,7 +122,7 @@ export default function SettingsScreen({
                 type="text"
                 value={profile.businessName}
                 onChange={(e) => onUpdateProfile({ businessName: e.target.value })}
-                className="w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-primary-green outline-none"
+                className={`w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-emerald-500 outline-none`}
               />
             </div>
           </div>
@@ -147,11 +131,12 @@ export default function SettingsScreen({
         {/* Customization Options */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs divide-y divide-slate-100 text-xs text-left">
           
-          <div className="p-3.5 bg-emerald-50/20 flex items-center gap-2 text-primary-green">
+          <div className={`p-3.5 ${getThemeLightBgClass(profile.themeColor)} flex items-center gap-2`}>
             <Sparkles className="w-4 h-4" />
-            <span className="font-black">ডিভাইস ও সিস্টেম সেটিংস</span>
+            <span className="font-black">ডিভাইস সেটিংস</span>
           </div>
 
+          {/* Dark Mode */}
           <div className="p-3.5 flex items-center justify-between">
             <div className="space-y-0.5">
               <span className="font-bold text-slate-800">{t('darkMode')}</span>
@@ -163,7 +148,7 @@ export default function SettingsScreen({
                 onUpdateProfile({ darkMode: !profile.darkMode });
               }}
               className={`relative w-9 h-5 rounded-full transition-colors ${
-                profile.darkMode ? 'bg-primary-green' : 'bg-slate-200'
+                profile.darkMode ? getThemeBgClass(profile.themeColor) : 'bg-slate-200'
               }`}
             >
               <span className={`absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform ${
@@ -172,81 +157,69 @@ export default function SettingsScreen({
             </button>
           </div>
 
+          {/* Home Screen Widgets Config */}
+          <div className="p-3.5 space-y-2">
+            <div className="space-y-0.5">
+              <span className="font-bold text-slate-800 flex items-center gap-1">
+                📊 হোম স্ক্রিন উইজেট কাস্টমাইজেশন (Home Widgets)
+              </span>
+              <p className="text-[10px] text-slate-400">ড্যাশবোর্ডে কোন কোন মডিউলের উইজেট দেখতে চান তা নির্বাচন করুন</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1.5 font-bold text-[10.5px]">
+              {[
+                { id: 'wallet', label: 'ওয়ালেট ব্যালেন্স' },
+                { id: 'rent', label: 'চলতি ভাড়ার হিসাব' },
+                { id: 'summary', label: 'গত ২৪ ঘন্টার সংক্ষিপ্ত বিবরণ' },
+                { id: 'yearly_summary', label: 'বাৎসরিক আয়-ব্যয় রিপোর্ট' },
+              ].map((widget) => {
+                const isChecked = (profile.visibleWidgets || ['wallet', 'rent', 'summary', 'yearly_summary']).includes(widget.id);
+                return (
+                  <button
+                    key={widget.id}
+                    onClick={() => {
+                      playClickSound();
+                      let current = [...(profile.visibleWidgets || ['wallet', 'rent', 'summary', 'yearly_summary'])];
+                      if (current.includes(widget.id)) {
+                        current = current.filter(w => w !== widget.id);
+                      } else {
+                        current.push(widget.id);
+                      }
+                      onUpdateProfile({ visibleWidgets: current });
+                    }}
+                    className={`flex items-center gap-2 p-2 rounded-xl border text-left transition-colors ${
+                      isChecked 
+                        ? `${getThemeLightBgClass(profile.themeColor)} border-emerald-500/30 font-extrabold` 
+                        : 'border-slate-200 text-slate-600 bg-slate-50/20'
+                    }`}
+                  >
+                    <span className={`w-3.5 h-3.5 rounded-md flex items-center justify-center border text-[8px] font-black ${
+                      isChecked ? `${getThemeBgClass(profile.themeColor)} text-white border-transparent` : 'border-slate-300 bg-white'
+                    }`}>
+                      {isChecked && '✓'}
+                    </span>
+                    <span>{widget.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="p-3.5 flex items-center justify-between">
             <div className="space-y-0.5">
               <span className="font-bold text-slate-800">{t('premium')}</span>
               <p className="text-[10px] text-slate-400">{t('premiumDesc')}</p>
             </div>
             <div className="flex items-center gap-1">
-              <span className="bg-emerald-100 text-primary-green text-[9px] font-black px-2 py-0.5 rounded">
+              <span className={`text-white text-[9px] font-black px-2 py-0.5 rounded ${getThemeBgClass(profile.themeColor)}`}>
                 {t('active')}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Employee Mode Settings Group */}
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs divide-y divide-slate-100 text-xs text-left">
-          <div className="p-3.5 bg-emerald-50/20 flex items-center gap-2 text-primary-green">
-            <User className="w-4 h-4" />
-            <span className="font-black">কর্মচারী আংশিক অ্যাক্সেস (Employee Mode)</span>
-          </div>
-
-          <div className="p-3.5 space-y-3">
-            {!profile.isPremium ? (
-              <div className="bg-amber-50/50 p-3 rounded-xl border border-amber-200 text-[10px] leading-relaxed text-amber-800 flex gap-2 items-start">
-                <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-bold block mb-0.5">প্রিমিয়াম ফিচারের বেনিফিট!</span>
-                  কর্মচারীদের জন্য আংশিক অ্যাক্সেস দেওয়ার সুবিধা শুধুমাত্র প্রিমিয়াম অ্যাকাউন্টের গ্রাহকদের জন্য উপলব্ধ। এখনই আপনার অ্যাকাউন্টটি আপগ্রেড করুন!
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <span className="font-bold text-slate-800">কর্মচারী মোড সক্রিয় করুন</span>
-                    <p className="text-[9.5px] text-slate-400">অন করুন যাতে কর্মচারীরা শুধুমাত্র কেনা-বেচা এন্ট্রি করতে পারে</p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      playClickSound();
-                      if (profile.role === 'EMPLOYEE') {
-                        setShowExitPinPrompt(true);
-                      } else {
-                        onUpdateProfile({ role: 'EMPLOYEE' });
-                      }
-                    }}
-                    className={`relative w-9 h-5 rounded-full transition-colors ${
-                      profile.role === 'EMPLOYEE' ? 'bg-primary-green' : 'bg-slate-200'
-                    }`}
-                  >
-                    <span className={`absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform ${
-                      profile.role === 'EMPLOYEE' ? 'translate-x-[18px]' : 'translate-x-0'
-                    }`} />
-                  </button>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100">
-                  <label className="block text-slate-500 mb-1 font-semibold">মালিকের ৪-সংখ্যার পিন (Owner PIN)</label>
-                  <input
-                    type="password"
-                    maxLength={4}
-                    value={profile.pinCode || '১২৩৪'}
-                    onChange={(e) => onUpdateProfile({ pinCode: e.target.value })}
-                    className="w-24 border border-slate-200 p-1 rounded-md text-slate-800 focus:border-primary-green outline-none font-bold tracking-widest font-mono text-center text-xs"
-                    placeholder="১২৩৪"
-                  />
-                  <p className="text-[8.5px] text-slate-400 mt-1">কর্মচারী মোড থেকে বের হতে এই ৪ সংখ্যার পিন কোডটি প্রয়োজন হবে।</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
         {/* SMS Notification Settings Group */}
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs divide-y divide-slate-100 text-xs text-left">
-          <div className="p-3.5 bg-emerald-50/20 flex items-center gap-2 text-primary-green">
+          <div className={`p-3.5 ${getThemeLightBgClass(profile.themeColor)} flex items-center gap-2`}>
             <BellRing className="w-4 h-4" />
             <span className="font-black">স্বয়ংক্রিয় এসএমএস নোটিফিকেশন (SMS Gateway)</span>
           </div>
@@ -273,7 +246,7 @@ export default function SettingsScreen({
                       onUpdateProfile({ smsEnabled: !profile.smsEnabled });
                     }}
                     className={`relative w-9 h-5 rounded-full transition-colors ${
-                      profile.smsEnabled ? 'bg-primary-green' : 'bg-slate-200'
+                      profile.smsEnabled ? getThemeBgClass(profile.themeColor) : 'bg-slate-200'
                     }`}
                   >
                     <span className={`absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full shadow-md transition-transform ${
@@ -289,7 +262,7 @@ export default function SettingsScreen({
                       <select
                         value={profile.smsGatewayType || 'GREENWEB'}
                         onChange={(e) => onUpdateProfile({ smsGatewayType: e.target.value as any })}
-                        className="w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-primary-green outline-none bg-white font-bold text-xs"
+                        className={`w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-emerald-500 outline-none bg-white font-bold text-xs`}
                       >
                         <option value="GREENWEB">Greenweb SMS Gateway (পেইড)</option>
                         <option value="BULKSMS">BulkSMS BD Gateway (পেইড)</option>
@@ -304,7 +277,7 @@ export default function SettingsScreen({
                         value={profile.smsApiKey || ''}
                         onChange={(e) => onUpdateProfile({ smsApiKey: e.target.value })}
                         placeholder="যেমন: A2B4C6-D8E0F2"
-                        className="w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-primary-green outline-none font-mono text-xs"
+                        className={`w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-emerald-500 outline-none font-mono text-xs`}
                       />
                     </div>
 
@@ -315,7 +288,7 @@ export default function SettingsScreen({
                         value={profile.smsSenderId || ''}
                         onChange={(e) => onUpdateProfile({ smsSenderId: e.target.value })}
                         placeholder="যেমন: 8809612"
-                        className="w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-primary-green outline-none font-bold text-xs"
+                        className={`w-full border border-slate-200 p-2 rounded-lg text-slate-800 focus:border-emerald-500 outline-none font-bold text-xs`}
                       />
                     </div>
                   </div>
@@ -409,50 +382,7 @@ export default function SettingsScreen({
           </div>
       )}
 
-      {/* Exit Employee Mode PIN Verification Modal */}
-      {showExitPinPrompt && (
-        <div className="absolute inset-0 bg-black/70 z-[110] flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-xs p-5 shadow-2xl space-y-4 text-center">
-            <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
-              <Shield className="w-6 h-6" />
-            </div>
-            
-            <div className="space-y-1">
-              <h4 className="font-extrabold text-sm text-slate-800">মালিক পিন যাচাইকরণ</h4>
-              <p className="text-[10px] text-slate-400">কর্মচারী মোড থেকে বের হতে আপনার ৪-সংখ্যার মালিক সিকিউরিটি পিন কোডটি দিন</p>
-            </div>
 
-            <input
-              type="password"
-              maxLength={4}
-              value={exitPin}
-              onChange={(e) => setExitPin(e.target.value)}
-              className="w-full border-2 border-slate-200 p-2.5 rounded-xl text-center text-lg font-black font-mono tracking-widest focus:border-rose-500 outline-none"
-              placeholder="••••"
-              autoFocus
-            />
-
-            {exitError && (
-              <p className="text-[10px] text-rose-600 font-bold leading-normal">{exitError}</p>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                onClick={() => { playClickSound(); setShowExitPinPrompt(false); setExitPin(''); setExitError(''); }}
-                className="border border-slate-200 hover:bg-slate-100 text-slate-500 font-bold py-2 rounded-xl text-xs"
-              >
-                বাতিল করুন
-              </button>
-              <button
-                onClick={handleExitEmployeeMode}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded-xl text-xs"
-              >
-                যাচাই করুন
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Rating & Feedback Modal */}
       {showRatingModal && (

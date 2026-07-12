@@ -98,6 +98,130 @@ export default function AdminPanel({
     }, 4500);
   };
 
+  // Dynamic feature gates state
+  const [featureConfig, setFeatureConfig] = useState<any>({
+    isDeynaPawnaPremium: true,
+    isSavingsPremium: true,
+    isBudgetPremium: true,
+    isMarketCalcPremium: false,
+    isNotebookPremium: false,
+    isSmsGatewayPremium: true,
+    isShopBusinessPremium: false,
+  });
+
+  // Dynamic Package Pricing Config State
+  const [packageConfig, setPackageConfig] = useState<any>({
+    pkg_3_months_price: 100,
+    pkg_3_months_badge: 'সাশ্রয়ী',
+    pkg_3_months_has_offer: false,
+
+    pkg_1_year_price: 320,
+    pkg_1_year_badge: 'জনপ্রিয়',
+    pkg_1_year_has_offer: false,
+
+    pkg_10_years_price: 1700,
+    pkg_10_years_badge: 'বেস্ট অফার',
+    pkg_10_years_has_offer: false,
+
+    pkg_lifetime_price: 2300,
+    pkg_lifetime_badge: 'ওয়ান টাইম',
+    pkg_lifetime_has_offer: false,
+  });
+
+  // Listen to Feature Gates config real-time
+  useEffect(() => {
+    try {
+      const unsubscribe = onSnapshot(doc(db, 'banners', 'feature_config'), (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          setFeatureConfig({
+            isDeynaPawnaPremium: data.isDeynaPawnaPremium !== false,
+            isSavingsPremium: data.isSavingsPremium !== false,
+            isBudgetPremium: data.isBudgetPremium !== false,
+            isMarketCalcPremium: !!data.isMarketCalcPremium,
+            isNotebookPremium: !!data.isNotebookPremium,
+            isSmsGatewayPremium: data.isSmsGatewayPremium !== false,
+            isShopBusinessPremium: !!data.isShopBusinessPremium,
+          });
+        }
+      }, (err) => {
+        console.error("Feature config load error in admin:", err);
+      });
+      return unsubscribe;
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  // Listen to Package Config real-time
+  useEffect(() => {
+    try {
+      const unsubscribe = onSnapshot(doc(db, 'banners', 'package_config'), (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.data();
+          setPackageConfig({
+            pkg_3_months_price: data.pkg_3_months_price ?? 100,
+            pkg_3_months_badge: data.pkg_3_months_badge ?? 'সাশ্রয়ী',
+            pkg_3_months_has_offer: !!data.pkg_3_months_has_offer,
+
+            pkg_1_year_price: data.pkg_1_year_price ?? 320,
+            pkg_1_year_badge: data.pkg_1_year_badge ?? 'জনপ্রিয়',
+            pkg_1_year_has_offer: !!data.pkg_1_year_has_offer,
+
+            pkg_10_years_price: data.pkg_10_years_price ?? 1700,
+            pkg_10_years_badge: data.pkg_10_years_badge ?? 'বেস্ট অফার',
+            pkg_10_years_has_offer: !!data.pkg_10_years_has_offer,
+
+            pkg_lifetime_price: data.pkg_lifetime_price ?? 2300,
+            pkg_lifetime_badge: data.pkg_lifetime_badge ?? 'ওয়ান টাইম',
+            pkg_lifetime_has_offer: !!data.pkg_lifetime_has_offer,
+          });
+        }
+      }, (err) => {
+        console.error("Package config load error in admin:", err);
+      });
+      return unsubscribe;
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  const handleSavePackageConfig = async () => {
+    playClickSound();
+    try {
+      await setDoc(doc(db, 'banners', 'package_config'), {
+        ...packageConfig,
+        updatedAt: new Date()
+      }, { merge: true });
+      showToast('প্যাকেজ ও মূল্য কনফিগারেশন সফলভাবে সংরক্ষিত হয়েছে!', 'success');
+    } catch (err) {
+      console.error(err);
+      showToast('প্যাকেজ কনফিগারেশন সংরক্ষণ করতে সমস্যা হয়েছে!', 'error');
+    }
+  };
+
+  const handleToggleGate = async (gateKey: string, currentValue: boolean) => {
+    playClickSound();
+    const updatedConfig = {
+      ...featureConfig,
+      [gateKey]: !currentValue
+    };
+    
+    // Optimistic UI state update
+    setFeatureConfig(updatedConfig);
+    
+    try {
+      await setDoc(doc(db, 'banners', 'feature_config'), {
+        ...updatedConfig,
+        updatedAt: new Date()
+      }, { merge: true });
+      showToast('ফিচার গেট সেটিং সফলভাবে আপডেট হয়েছে!', 'success');
+    } catch (err) {
+      console.error(err);
+      showToast('সেটিং সংরক্ষণ ব্যর্থ হয়েছে!', 'error');
+    }
+  };
+
   // Listen to users real-time
   useEffect(() => {
     try {
@@ -302,8 +426,10 @@ export default function AdminPanel({
   const handleToggleUserPremium = async (userId: string, currentPremium: boolean) => {
     playClickSound();
     try {
+      const expiresAt = !currentPremium ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() : "";
       await updateDoc(doc(db, 'users', userId), {
-        isPremium: !currentPremium
+        isPremium: !currentPremium,
+        premiumExpiresAt: expiresAt
       });
       showToast('ইউজারের প্রিমিয়াম স্ট্যাটাস পরিবর্তন করা হয়েছে!', 'success');
     } catch (err) {
@@ -659,6 +785,315 @@ export default function AdminPanel({
       </form>
 
 
+
+      {/* Dynamic Feature Gates (Premium / Free toggles) */}
+      <div className="text-left space-y-2">
+        <span className="text-slate-500 font-semibold text-[10px] uppercase tracking-wider block">
+          ফিচার গেট কনফিগারেশন (Premium vs Free)
+        </span>
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-3">
+          <div className="flex items-center gap-1.5 text-slate-700">
+            <Crown className="w-4 h-4 text-amber-500" />
+            <span className="font-extrabold text-[11px] uppercase tracking-wider">অপশন প্রিমিয়াম / ফ্রি করুন</span>
+          </div>
+          <p className="text-[10px] text-slate-400 leading-normal font-sans">
+            এখান থেকে অ্যাপের বিভিন্ন অপশনকে প্রিমিয়াম বা ফ্রি নির্বাচন করুন। প্রিমিয়াম সিলেক্ট করা অপশনগুলো ব্যবহার করতে গ্রাহকের PRO মেম্বারশিপ প্রয়োজন হবে।
+          </p>
+
+          <div className="divide-y divide-slate-100 bg-white border border-slate-150 rounded-xl overflow-hidden shadow-2xs">
+            {/* 1. Deyna Pawna */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">দেনা পাওনা খাতা (Debts)</span>
+                <span className="text-[9px] text-slate-400 font-sans">গ্রাহকদের কাছে ধারের হিসাব</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isDeynaPawnaPremium', featureConfig.isDeynaPawnaPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isDeynaPawnaPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isDeynaPawnaPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+
+            {/* 2. Savings */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">সঞ্চয়ী হিসাব খাত (Savings)</span>
+                <span className="text-[9px] text-slate-400 font-sans">ব্যাংক ও নগদ জমানো অর্থের খাতা</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isSavingsPremium', featureConfig.isSavingsPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isSavingsPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isSavingsPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+
+            {/* 3. Budget */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">বাজেট টার্গেট (Budget Planner)</span>
+                <span className="text-[9px] text-slate-400 font-sans">মাসের খরচের লিমিট ও ট্র্যাকিং</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isBudgetPremium', featureConfig.isBudgetPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isBudgetPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isBudgetPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+
+            {/* 4. Market Calc */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">বাজার ক্যালকুলেটর (Market Calc)</span>
+                <span className="text-[9px] text-slate-400 font-sans">বাজারের সদাই ও দামের তালিকা হিসাব</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isMarketCalcPremium', featureConfig.isMarketCalcPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isMarketCalcPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isMarketCalcPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+
+            {/* 5. Notebook Memo */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">নোটবুক মেমো (Notebook)</span>
+                <span className="text-[9px] text-slate-400 font-sans">জরুরী তথ্য ও ডায়রি লেখার নোট</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isNotebookPremium', featureConfig.isNotebookPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isNotebookPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isNotebookPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+
+            {/* 6. Shop & Business */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">দোকান ও ব্যবসা (Shop & POS)</span>
+                <span className="text-[9px] text-slate-400 font-sans">ভাড়া, বিদ্যুৎ বিল ও ইনভেন্টরি স্টক খাতা</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isShopBusinessPremium', featureConfig.isShopBusinessPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isShopBusinessPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isShopBusinessPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+
+            {/* 7. SMS Gateway */}
+            <div className="p-2.5 flex items-center justify-between">
+              <div>
+                <span className="font-bold text-slate-700 block">স্বয়ংক্রিয় এসএমএস (SMS Gateway)</span>
+                <span className="text-[9px] text-slate-400 font-sans">কাস্টমারদের কাছে ট্রানজেকশন SMS পাঠানো</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleGate('isSmsGatewayPremium', featureConfig.isSmsGatewayPremium)}
+                className={`px-2.5 py-1 rounded-md text-[9px] font-black tracking-wide border transition-all cursor-pointer ${
+                  featureConfig.isSmsGatewayPremium
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 font-black'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold'
+                }`}
+              >
+                {featureConfig.isSmsGatewayPremium ? '👑 PREMIUM' : '✓ FREE'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Packages & Pricing Configuration Section */}
+      <div className="text-left space-y-2 bg-white p-3 border border-slate-200 rounded-2xl shadow-3xs">
+        <div className="flex items-center gap-1.5 pb-1 border-b border-slate-100 text-slate-800">
+          <DollarSign className="w-4.5 h-4.5 text-primary-green" />
+          <div>
+            <span className="font-extrabold text-[11px] uppercase tracking-wider block">প্যাকেজ ও মূল্য কনফিগারেশন</span>
+            <p className="text-[9px] text-slate-400">এপের ৪টি প্যাকেজের দাম, অফার ও ব্যাজ নিয়ন্ত্রণ করুন</p>
+          </div>
+        </div>
+
+        <div className="space-y-3 pt-2">
+          {/* 1. 3 Months pkg */}
+          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-150 space-y-2">
+            <span className="font-bold text-slate-700 block text-[10px]">📦 ৩ মাস মেম্বারশিপ</span>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">মূল্য (BDT)</label>
+                <input
+                  type="number"
+                  value={packageConfig.pkg_3_months_price}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_3_months_price: Number(e.target.value) }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-sans font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">ব্যাজ লেবেল</label>
+                <input
+                  type="text"
+                  value={packageConfig.pkg_3_months_badge}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_3_months_badge: e.target.value }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-bold"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-1.5 text-[9.5px] text-slate-600 font-bold mt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={packageConfig.pkg_3_months_has_offer}
+                onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_3_months_has_offer: e.target.checked }))}
+                className="rounded text-primary-green focus:ring-0"
+              />
+              <span>এই প্যাকেজে কি অফার চালু আছে?</span>
+            </label>
+          </div>
+
+          {/* 2. 1 Year pkg */}
+          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-150 space-y-2">
+            <span className="font-bold text-slate-700 block text-[10px]">📦 ১ বছর মেম্বারশিপ</span>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">মূল্য (BDT)</label>
+                <input
+                  type="number"
+                  value={packageConfig.pkg_1_year_price}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_1_year_price: Number(e.target.value) }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-sans font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">ব্যাজ লেবেল</label>
+                <input
+                  type="text"
+                  value={packageConfig.pkg_1_year_badge}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_1_year_badge: e.target.value }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-bold"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-1.5 text-[9.5px] text-slate-600 font-bold mt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={packageConfig.pkg_1_year_has_offer}
+                onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_1_year_has_offer: e.target.checked }))}
+                className="rounded text-primary-green focus:ring-0"
+              />
+              <span>এই প্যাকেজে কি অফার চালু আছে?</span>
+            </label>
+          </div>
+
+          {/* 3. 10 Years pkg */}
+          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-150 space-y-2">
+            <span className="font-bold text-slate-700 block text-[10px]">📦 ১০ বছর মেম্বারশিপ</span>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">মূল্য (BDT)</label>
+                <input
+                  type="number"
+                  value={packageConfig.pkg_10_years_price}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_10_years_price: Number(e.target.value) }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-sans font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">ব্যাজ লেবেল</label>
+                <input
+                  type="text"
+                  value={packageConfig.pkg_10_years_badge}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_10_years_badge: e.target.value }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-bold"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-1.5 text-[9.5px] text-slate-600 font-bold mt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={packageConfig.pkg_10_years_has_offer}
+                onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_10_years_has_offer: e.target.checked }))}
+                className="rounded text-primary-green focus:ring-0"
+              />
+              <span>এই প্যাকেজে কি অফার চালু আছে?</span>
+            </label>
+          </div>
+
+          {/* 4. Lifetime pkg */}
+          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-150 space-y-2">
+            <span className="font-bold text-slate-700 block text-[10px]">📦 ওয়ান টাইম (আজীবন)</span>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">মূল্য (BDT)</label>
+                <input
+                  type="number"
+                  value={packageConfig.pkg_lifetime_price}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_lifetime_price: Number(e.target.value) }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-sans font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] text-slate-500 font-bold">ব্যাজ লেবেল</label>
+                <input
+                  type="text"
+                  value={packageConfig.pkg_lifetime_badge}
+                  onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_lifetime_badge: e.target.value }))}
+                  className="w-full p-1.5 border border-slate-200 rounded-lg outline-none font-bold"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-1.5 text-[9.5px] text-slate-600 font-bold mt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={packageConfig.pkg_lifetime_has_offer}
+                onChange={(e) => setPackageConfig((prev: any) => ({ ...prev, pkg_lifetime_has_offer: e.target.checked }))}
+                className="rounded text-primary-green focus:ring-0"
+              />
+              <span>এই প্যাকেজে কি অফার চালু আছে?</span>
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSavePackageConfig}
+            className="w-full bg-[#25A55B] hover:bg-emerald-700 text-white font-extrabold py-2 rounded-xl text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer mt-1"
+          >
+            <Check className="w-4 h-4" />
+            প্যাকেজ ও মূল্য সেটিংস সংরক্ষণ করুন
+          </button>
+        </div>
+      </div>
 
       {/* VIP access toggle */}
       <div className="text-left space-y-2">

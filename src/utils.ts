@@ -81,3 +81,108 @@ export function playClickSound() {
     // Audio context not allowed or supported yet (silent fail)
   }
 }
+
+/**
+ * Returns Tailwind background classes matching selected themeColor.
+ */
+export type ThemeColor = 'EMERALD' | 'BLUE' | 'INDIGO' | 'ORANGE' | 'SLATE' | 'PREMIUM_BLUE' | 'TEAL' | 'MAROON';
+
+export function getThemeBgClass(theme?: ThemeColor): string {
+  switch (theme) {
+    case 'PREMIUM_BLUE': return 'bg-gradient-to-r from-blue-700 via-blue-600 to-blue-700';
+    case 'BLUE': return 'bg-blue-600';
+    case 'INDIGO': return 'bg-indigo-600';
+    case 'ORANGE': return 'bg-[#F59E0B]';
+    case 'TEAL': return 'bg-[#00D4B2]';
+    case 'MAROON': return 'bg-[#7F1D1D]';
+    case 'SLATE': return 'bg-slate-800';
+    case 'EMERALD':
+    default: return 'bg-[#25A55B]';
+  }
+}
+
+/**
+ * Returns Tailwind border classes matching selected themeColor.
+ */
+export function getThemeBorderClass(theme?: ThemeColor): string {
+  switch (theme) {
+    case 'PREMIUM_BLUE': return 'border-blue-600';
+    case 'BLUE': return 'border-blue-500';
+    case 'INDIGO': return 'border-indigo-500';
+    case 'ORANGE': return 'border-[#F59E0B]';
+    case 'TEAL': return 'border-[#00D4B2]';
+    case 'MAROON': return 'border-[#7F1D1D]';
+    case 'SLATE': return 'border-slate-800';
+    case 'EMERALD':
+    default: return 'border-[#25A55B]';
+  }
+}
+
+/**
+ * Returns Tailwind border-2 border-theme/20 classes matching selected themeColor.
+ */
+export function getThemeBorderLightClass(theme?: ThemeColor): string {
+  switch (theme) {
+    case 'PREMIUM_BLUE': return 'border-yellow-400/30';
+    case 'BLUE': return 'border-blue-500/20';
+    case 'INDIGO': return 'border-indigo-500/20';
+    case 'ORANGE': return 'border-[#F59E0B]/20';
+    case 'TEAL': return 'border-[#00D4B2]/20';
+    case 'MAROON': return 'border-[#7F1D1D]/20';
+    case 'SLATE': return 'border-slate-800/20';
+    case 'EMERALD':
+    default: return 'border-[#25A55B]/20';
+  }
+}
+
+/**
+ * Returns Tailwind text classes matching selected themeColor.
+ */
+export function getThemeTextClass(theme?: ThemeColor): string {
+  switch (theme) {
+    case 'PREMIUM_BLUE': return 'text-blue-700';
+    case 'BLUE': return 'text-blue-600';
+    case 'INDIGO': return 'text-indigo-600';
+    case 'ORANGE': return 'text-[#F59E0B]';
+    case 'TEAL': return 'text-[#00D4B2]';
+    case 'MAROON': return 'text-[#7F1D1D]';
+    case 'SLATE': return 'text-slate-800';
+    case 'EMERALD':
+    default: return 'text-[#25A55B]';
+  }
+}
+
+/**
+ * Returns Tailwind hover background classes matching selected themeColor.
+ */
+export function getThemeHoverClass(theme?: ThemeColor): string {
+  switch (theme) {
+    case 'PREMIUM_BLUE': return 'hover:bg-blue-800';
+    case 'BLUE': return 'hover:bg-blue-700';
+    case 'INDIGO': return 'hover:bg-indigo-700';
+    case 'ORANGE': return 'hover:bg-amber-700';
+    case 'TEAL': return 'hover:bg-[#02c0a1]';
+    case 'MAROON': return 'hover:bg-red-800';
+    case 'SLATE': return 'hover:bg-slate-900';
+    case 'EMERALD':
+    default: return 'hover:bg-emerald-700';
+  }
+}
+
+/**
+ * Returns Tailwind selection/light classes matching selected themeColor.
+ */
+export function getThemeLightBgClass(theme?: ThemeColor): string {
+  switch (theme) {
+    case 'PREMIUM_BLUE': return 'bg-blue-50/90 text-blue-800 border-l-4 border-yellow-400';
+    case 'BLUE': return 'bg-blue-50 text-blue-700';
+    case 'INDIGO': return 'bg-indigo-50 text-indigo-700';
+    case 'ORANGE': return 'bg-amber-50 text-amber-700';
+    case 'TEAL': return 'bg-teal-50 text-teal-700';
+    case 'MAROON': return 'bg-rose-50 text-red-800';
+    case 'SLATE': return 'bg-slate-100 text-slate-800';
+    case 'EMERALD':
+    default: return 'bg-emerald-50 text-[#25A55B]';
+  }
+}
+
