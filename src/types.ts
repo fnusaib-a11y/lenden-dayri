@@ -9,6 +9,12 @@ export interface UserProfile {
   isAdmin?: boolean;
   language: 'BN' | 'EN';
   darkMode: boolean;
+  role?: 'OWNER' | 'EMPLOYEE';
+  employeePin?: string;
+  smsEnabled?: boolean;
+  smsApiKey?: string;
+  smsSenderId?: string;
+  smsGatewayType?: 'GREENWEB' | 'BULKSMS' | 'SMSALERT';
 }
 
 export interface SummaryData {
@@ -56,6 +62,20 @@ export interface BuySellRecord {
   type: 'BUY' | 'SELL';
   date: string; // DD/MM/YYYY
   quantity: string;
+  costPrice?: number;
+  profit?: number;
+  category?: string;
+  barcode?: string;
+  supplierName?: string;
+  customerName?: string;
+  customerPhone?: string;
+  discount?: number;
+  paidAmount?: number;
+  dueAmount?: number;
+  changeAmount?: number;
+  totalOriginalAmount?: number;
+  isDuePaid?: boolean;
+  duePayments?: { date: string; amount: number; note?: string }[];
 }
 
 export interface DebtorCreditor {
@@ -126,6 +146,12 @@ export interface InventoryItem {
   costPrice: number;
   sellPrice: number;
   dateAdded: string;
+  category?: string;
+  barcode?: string;
+  supplierName?: string;
+  minPrice?: number;
+  soldQuantity?: number;
+  alertThreshold?: number;
 }
 
 export interface Banner {
@@ -152,4 +178,6 @@ export type ActiveScreen =
   | 'SETTINGS'
   | 'PROFILE'
   | 'ADMIN'
+  | 'PRIVACY_POLICY'
+  | 'CUSTOMER_PORTAL'
   | 'SHOP_BUSINESS';

@@ -3,7 +3,7 @@ import {
   Menu, Bell, UserPlus, CreditCard, Receipt, DollarSign, 
   BookOpen, Calculator, Landmark, HelpCircle, 
   ChevronLeft, ChevronRight, MessageSquare, FlameKindling, BellRing, ClipboardCheck, ArrowUpRight,
-  Store
+  Store, Lock
  } from 'lucide-react';
 import { UserProfile, SummaryData, Banner, ActiveScreen, RentRecord } from '../types';
 import { playClickSound, formatCurrency, toBengaliDigit } from '../utils';
@@ -33,6 +33,23 @@ export default function HomeDashboard({
 }: HomeDashboardProps) {
   const [activeBannerIdx, setActiveBannerIdx] = useState(0);
   const { t } = useTranslation();
+
+  const renderValue = (value: string | number, colorClass: string) => {
+    if (profile.role === 'EMPLOYEE') {
+      return (
+        <span className="relative inline-flex items-center justify-center select-none scale-95 origin-center my-0.5">
+          <span className="blur-[4.5px] select-none pointer-events-none text-slate-300 font-mono text-[11px] opacity-40">৳ ৯৯,৯৯৯</span>
+          <span className="absolute inset-x-0 flex items-center justify-center">
+            <span className="bg-rose-50/95 border border-rose-100 rounded px-1 py-0.2 text-[8px] font-black text-rose-600 tracking-tight flex items-center gap-0.5 shadow-3xs animate-pulse">
+              <Lock className="w-2 h-2 text-rose-500" />
+              <span>লকড</span>
+            </span>
+          </span>
+        </span>
+      );
+    }
+    return <span className={colorClass}>{toBengaliDigit(value)}</span>;
+  };
 
   // Auto sliding banners carousel
   useEffect(() => {
@@ -111,6 +128,24 @@ export default function HomeDashboard({
         </div>
       </div>
 
+      {profile.role === 'EMPLOYEE' && (
+        <div className="bg-rose-50 border-b border-rose-100 px-4 py-2 flex items-center justify-between text-xs animate-in slide-in-from-top duration-250 shrink-0">
+          <div className="flex items-center gap-1.5 text-rose-700 font-bold">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
+            <span>⚠️ কর্মচারী মোড চালু আছে</span>
+          </div>
+          <button
+            onClick={() => {
+              playClickSound();
+              onNavigate('SETTINGS');
+            }}
+            className="bg-rose-600 hover:bg-rose-700 text-white font-extrabold px-2.5 py-1 rounded-lg scale-90 active:scale-95 transition-all"
+          >
+            মালিক মোডে যান
+          </button>
+        </div>
+      )}
+
       {/* Main Grid & Banner Slider Section (Scrollable) */}
       <div className="flex-1 overflow-y-auto px-4 pt-4 pb-20 space-y-4">
         
@@ -128,25 +163,25 @@ export default function HomeDashboard({
           <div className="grid grid-cols-3 gap-2 text-center border-b border-dashed border-slate-200 pb-3">
             <div>
               <span className="text-xs font-bold text-slate-600 block">আয়</span>
-              <span className="font-black text-emerald-600 block text-sm mt-0.5">{toBengaliDigit(summary.cashIn)}</span>
+              {renderValue(summary.cashIn, 'font-black text-emerald-600 block text-sm mt-0.5')}
             </div>
             <div>
               <span className="text-xs font-bold text-slate-600 block">ব্যয়</span>
-              <span className="font-black text-red-500 block text-sm mt-0.5">{toBengaliDigit(summary.cashOut)}</span>
+              {renderValue(summary.cashOut, 'font-black text-red-500 block text-sm mt-0.5')}
             </div>
             <div>
               <span className="text-xs font-bold text-slate-600 block">মোট ব্যালেন্স</span>
-              <span className="font-black text-slate-800 block text-sm mt-0.5">{toBengaliDigit(summary.totalBalance)}</span>
+              {renderValue(summary.totalBalance, 'font-black text-slate-800 block text-sm mt-0.5')}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 text-center border-b border-dashed border-slate-200 pb-3">
              <div>
               <span className="text-xs font-bold text-slate-600 block">এই মাসের ব্যালেন্স</span>
-              <span className="font-black text-amber-500 block text-sm mt-0.5">{toBengaliDigit(summary.currentMonthBalance)}</span>
+              {renderValue(summary.currentMonthBalance, 'font-black text-amber-500 block text-sm mt-0.5')}
             </div>
              <div>
               <span className="text-xs font-bold text-slate-600 block">গত মাসের ব্যালেন্স</span>
-              <span className="font-black text-blue-500 block text-sm mt-0.5">{toBengaliDigit(summary.lastMonthBalance)}</span>
+              {renderValue(summary.lastMonthBalance, 'font-black text-blue-500 block text-sm mt-0.5')}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 text-center border-b border-dashed border-slate-200 pb-3">
@@ -160,17 +195,17 @@ export default function HomeDashboard({
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2 text-center pt-1">
-             <div onClick={() => { playClickSound(); onNavigate('SAVINGS'); }} className="cursor-pointer">
+             <div onClick={() => { playClickSound(); if (profile.role !== 'EMPLOYEE') onNavigate('SAVINGS'); }} className="cursor-pointer">
               <span className="text-xs font-bold text-slate-600 block">সঞ্চয়</span>
-              <span className="font-black text-pink-500 block text-sm mt-0.5">{toBengaliDigit(summary.totalSavings)}</span>
+              {renderValue(summary.totalSavings, 'font-black text-pink-500 block text-sm mt-0.5')}
             </div>
-             <div onClick={() => { playClickSound(); onNavigate('DEYNA_PAWNA'); }} className="cursor-pointer">
+             <div onClick={() => { playClickSound(); if (profile.role !== 'EMPLOYEE') onNavigate('DEYNA_PAWNA'); }} className="cursor-pointer">
               <span className="text-xs font-bold text-slate-600 block">দেনা</span>
-              <span className="font-black text-purple-600 block text-sm mt-0.5">{toBengaliDigit(summary.totalDeyna)}</span>
+              {renderValue(summary.totalDeyna, 'font-black text-purple-600 block text-sm mt-0.5')}
             </div>
-             <div onClick={() => { playClickSound(); onNavigate('DEYNA_PAWNA'); }} className="cursor-pointer">
+             <div onClick={() => { playClickSound(); if (profile.role !== 'EMPLOYEE') onNavigate('DEYNA_PAWNA'); }} className="cursor-pointer">
               <span className="text-xs font-bold text-slate-600 block">পাওনা</span>
-              <span className="font-black text-pink-500 block text-sm mt-0.5">{toBengaliDigit(Math.abs(summary.totalPawna))}</span>
+              {renderValue(Math.abs(summary.totalPawna), 'font-black text-pink-500 block text-sm mt-0.5')}
             </div>
           </div>
         </div>

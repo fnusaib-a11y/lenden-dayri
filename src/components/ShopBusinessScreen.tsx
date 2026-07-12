@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
   ArrowLeft, Store, Coins, Trash2, Plus, Calendar, DollarSign, 
-  CheckCircle, AlertCircle, Package, TrendingUp, TrendingDown, ClipboardList, Zap, FileDown, ShoppingCart
+  CheckCircle, AlertCircle, Package, TrendingUp, TrendingDown, ClipboardList, Zap, FileDown, ShoppingCart,
+  Search, Printer, X
 } from 'lucide-react';
 import { RentRecord, ElectricityBill, InventoryItem, BuySellRecord } from '../types';
 import { playClickSound, toBengaliDigit } from '../utils';
@@ -29,14 +30,24 @@ interface ShopBusinessScreenProps {
   ) => void;
   onDeleteUtility: (id: string) => void;
   
-  onAddInventory: (name: string, qty: number, unit: string, cost: number, sell: number, date: string) => void;
+  onAddInventory: (name: string, qty: number, unit: string, cost: number, sell: number, date: string, extraFields?: Partial<InventoryItem>) => void;
   onDeleteInventory: (id: string) => void;
+  onUpdateInventoryQty?: (id: string, newQty: number) => void;
   
   onBack: () => void;
 
-  activeTab?: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics';
-  setActiveTab?: (tab: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics') => void;
-  onAddBuySell: (itemName: string, amount: number, type: 'BUY' | 'SELL', quantity: string, customDate?: string) => void;
+  activeTab?: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due';
+  setActiveTab?: (tab: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due') => void;
+  onAddBuySell: (
+    itemName: string,
+    amount: number,
+    type: 'BUY' | 'SELL',
+    quantity: string,
+    customDate?: string,
+    costPrice?: number,
+    profit?: number,
+    extraFields?: Partial<BuySellRecord>
+  ) => void;
   onDeleteBuySell: (id: string) => void;
 }
 
@@ -55,10 +66,11 @@ export default function ShopBusinessScreen({
   activeTab: propActiveTab,
   setActiveTab: propSetActiveTab,
   onAddBuySell,
-  onDeleteBuySell
+  onDeleteBuySell,
+  onUpdateInventoryQty
 }: ShopBusinessScreenProps) {
-  // Tabs: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics'
-  const [activeTab, setActiveTabLocal] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics'>(propActiveTab || 'rent');
+  // Tabs: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due'
+  const [activeTab, setActiveTabLocal] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due'>(propActiveTab || 'rent');
 
   useEffect(() => {
     if (propActiveTab) {
@@ -66,7 +78,7 @@ export default function ShopBusinessScreen({
     }
   }, [propActiveTab]);
 
-  const setActiveTab = (tab: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics') => {
+  const setActiveTab = (tab: 'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due') => {
     setActiveTabLocal(tab);
     if (propSetActiveTab) {
       propSetActiveTab(tab);
@@ -463,6 +475,39 @@ export default function ShopBusinessScreen({
   const [itemName, setItemName] = useState('');
   const [amount, setAmount] = useState('');
   const [quantity, setQuantity] = useState('');
+  const [manualCostPrice, setManualCostPrice] = useState('');
+
+  // Selling stocked items states
+  const [isSellStockOpen, setIsSellStockOpen] = useState(false);
+  const [selectedStockItem, setSelectedStockItem] = useState<InventoryItem | null>(null);
+  const [sellQty, setSellQty] = useState('1');
+  const [sellPriceInput, setSellPriceInput] = useState('');
+  const [sellDateInput, setSellDateInput] = useState(new Date().toISOString().split('T')[0]);
+
+  // Extended features states
+  const [invCategory, setInvCategory] = useState('');
+  const [invBarcode, setInvBarcode] = useState('');
+  const [invMinPrice, setInvMinPrice] = useState('');
+  const [invSupplierName, setInvSupplierName] = useState('');
+  const [invAlertThreshold, setInvAlertThreshold] = useState('5');
+
+  // POS State
+  const [posSelectedId, setPosSelectedId] = useState('');
+  const [posQty, setPosQty] = useState('1');
+  const [posPrice, setPosPrice] = useState('');
+  const [posDiscount, setPosDiscount] = useState('0');
+  const [posCustomerName, setPosCustomerName] = useState('');
+  const [posCustomerPhone, setPosCustomerPhone] = useState('');
+  const [posCashGiven, setPosCashGiven] = useState('');
+  const [isReceiptOpen, setIsReceiptOpen] = useState(false);
+  const [receiptRecord, setReceiptRecord] = useState<BuySellRecord | null>(null);
+
+  // Due State
+  const [selectedDueRecord, setSelectedDueRecord] = useState<BuySellRecord | null>(null);
+  const [isDuePaybackOpen, setIsDuePaybackOpen] = useState(false);
+  const [duePaybackAmount, setDuePaybackAmount] = useState('');
+  const [duePaybackNote, setDuePaybackNote] = useState('');
+  const [dueQuery, setDueQuery] = useState('');
 
   // helper from BuySellScreen
   const formatDateToDMY = (dateStr: string) => {
@@ -508,6 +553,10 @@ export default function ShopBusinessScreen({
 
   const periodBalance = periodSales - periodBuys;
 
+  const periodProfit = filteredRecords
+    .filter(r => r.type === 'SELL')
+    .reduce((sum, r) => sum + (r.profit !== undefined ? r.profit : 0), 0);
+
   const lastMonthSales = 4500.0;
   const lastMonthBuys = 2300.0;
   const lastMonthBalance = lastMonthSales - lastMonthBuys;
@@ -517,12 +566,76 @@ export default function ShopBusinessScreen({
     if (!itemName.trim() || !amount) return;
     
     const dmy = formatDateToDMY(customRecordDate);
-    onAddBuySell(itemName, parseFloat(amount) || 0, addType, quantity || '১ টি', dmy);
+    const saleAmount = parseFloat(amount) || 0;
+    
+    let cost: number | undefined = undefined;
+    let profit: number | undefined = undefined;
+
+    if (addType === 'SELL' && manualCostPrice) {
+      cost = parseFloat(manualCostPrice) || 0;
+      profit = saleAmount - cost;
+    }
+
+    onAddBuySell(itemName, saleAmount, addType, quantity || '১ টি', dmy, cost, profit);
     
     setItemName('');
     setAmount('');
     setQuantity('');
+    setManualCostPrice('');
     setIsAddOpen(false);
+    playClickSound();
+  };
+
+  const handleInitiateSellStock = (item: InventoryItem) => {
+    setSelectedStockItem(item);
+    setSellQty('1');
+    setSellPriceInput(item.sellPrice.toString());
+    setSellDateInput(new Date().toISOString().split('T')[0]);
+    setIsSellStockOpen(true);
+  };
+
+  const handleSellStockSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStockItem) return;
+
+    const qtyToSell = parseFloat(sellQty) || 0;
+    if (qtyToSell <= 0) {
+      alert("বিক্রয় পরিমাণ অবশ্যই ০ এর বেশি হতে হবে!");
+      return;
+    }
+
+    if (qtyToSell > selectedStockItem.quantity) {
+      alert(`দুঃখিত! স্টকে পর্যাপ্ত মালামাল নেই। বর্তমানে স্টকে আছে: ${toBengaliDigit(selectedStockItem.quantity)} ${selectedStockItem.unit}`);
+      return;
+    }
+
+    const unitSellPrice = parseFloat(sellPriceInput) || 0;
+    const totalAmount = qtyToSell * unitSellPrice;
+    
+    // costPrice for total quantity sold:
+    const totalCost = qtyToSell * selectedStockItem.costPrice;
+    
+    // profit calculated as actual sell price minus actual buy price:
+    const profit = totalAmount - totalCost;
+
+    const formattedDate = formatDateToDMY(sellDateInput);
+
+    onAddBuySell(
+      selectedStockItem.name,
+      totalAmount,
+      'SELL',
+      `${qtyToSell} ${selectedStockItem.unit}`,
+      formattedDate,
+      totalCost,
+      profit
+    );
+
+    if (onUpdateInventoryQty) {
+      onUpdateInventoryQty(selectedStockItem.id, selectedStockItem.quantity - qtyToSell);
+    }
+
+    setIsSellStockOpen(false);
+    setSelectedStockItem(null);
     playClickSound();
   };
 
@@ -611,12 +724,25 @@ export default function ShopBusinessScreen({
       invUnit,
       parseFloat(invCost) || 0,
       parseFloat(invSell) || 0,
-      invDate
+      invDate,
+      {
+        category: invCategory.trim() || undefined,
+        barcode: invBarcode.trim() || undefined,
+        supplierName: invSupplierName.trim() || undefined,
+        minPrice: invMinPrice ? parseFloat(invMinPrice) : undefined,
+        alertThreshold: invAlertThreshold ? parseInt(invAlertThreshold) : 5,
+        soldQuantity: 0
+      }
     );
     setInvName('');
     setInvQty('');
     setInvCost('');
     setInvSell('');
+    setInvCategory('');
+    setInvBarcode('');
+    setInvSupplierName('');
+    setInvMinPrice('');
+    setInvAlertThreshold('5');
     setIsAddInvOpen(false);
     playClickSound();
   };
@@ -635,11 +761,70 @@ export default function ShopBusinessScreen({
   // Real-time Profit/Loss analytics
   // Purchases represent BUY transactions in BuySellRecord PLUS the inventory costs logged!
   const totalSales = buySellRecords.filter(r => r.type === 'SELL').reduce((sum, r) => sum + r.amount, 0);
+  const totalSalesProfit = buySellRecords.filter(r => r.type === 'SELL').reduce((sum, r) => sum + (r.profit !== undefined ? r.profit : 0), 0);
   const totalBuyExpenses = buySellRecords.filter(r => r.type === 'BUY').reduce((sum, r) => sum + r.amount, 0);
   
   // Total expenses = Stock costs purchased + Rents paid + Utility expenses paid + normal BUY records
   const totalExpensesPlusOverheads = totalRentPaid + totalUtilityPaid + totalBuyExpenses + totalInventoryStockCost;
   const netEarningsSummary = totalSales - totalExpensesPlusOverheads;
+
+  // Handle Due payback/collection
+  const handleCollectDuePayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDueRecord) return;
+    const paybackAmt = parseFloat(duePaybackAmount) || 0;
+    if (paybackAmt <= 0) {
+      alert("আদায়ের পরিমাণ অবশ্যই ০ এর বেশি হতে হবে!");
+      return;
+    }
+    const currentDue = selectedDueRecord.dueAmount || 0;
+    if (paybackAmt > currentDue) {
+      alert("আদায়ের পরিমাণ বকেয়া পরিমাণের চেয়ে বেশি হতে পারবে না!");
+      return;
+    }
+
+    // Prepare updated record
+    const updatedDue = currentDue - paybackAmt;
+    const updatedPaid = (selectedDueRecord.paidAmount || 0) + paybackAmt;
+    const isPaidNow = updatedDue === 0;
+
+    const previousPayments = selectedDueRecord.duePayments || [];
+    const newPaymentLog = {
+      date: new Date().toLocaleDateString('en-GB'),
+      amount: paybackAmt,
+      note: duePaybackNote.trim() || 'বাকি আদায়'
+    };
+
+    const updatedRecord: Partial<BuySellRecord> = {
+      ...selectedDueRecord,
+      paidAmount: updatedPaid,
+      dueAmount: updatedDue,
+      isDuePaid: isPaidNow,
+      duePayments: [...previousPayments, newPaymentLog]
+    };
+
+    // 1. Delete the old record
+    onDeleteBuySell(selectedDueRecord.id);
+
+    // 2. Add the updated record using the same date
+    onAddBuySell(
+      selectedDueRecord.itemName,
+      selectedDueRecord.amount, // original price
+      selectedDueRecord.type,
+      selectedDueRecord.quantity,
+      selectedDueRecord.date, // Pass existing date
+      selectedDueRecord.costPrice,
+      selectedDueRecord.profit,
+      updatedRecord
+    );
+
+    setIsDuePaybackOpen(false);
+    setSelectedDueRecord(null);
+    setDuePaybackAmount('');
+    setDuePaybackNote('');
+    alert("সাফল্যের সাথে বাকি আদায় করা হয়েছে!");
+    playClickSound();
+  };
 
   return (
     <div className="flex flex-col h-full bg-slate-50 relative select-none text-left">
@@ -665,12 +850,12 @@ export default function ShopBusinessScreen({
       </div>
 
       {/* Tab Navigation Row */}
-      <div className="bg-white border-b border-slate-100 flex justify-around p-1.5 shrink-0 shadow-xs gap-0.5">
+      <div className="bg-white border-b border-slate-100 flex overflow-x-auto whitespace-nowrap p-1.5 shrink-0 shadow-xs gap-1 scrollbar-none">
         <button
           onClick={() => { playClickSound(); setActiveTab('rent'); }}
-          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
             activeTab === 'rent' 
-              ? 'bg-emerald-50 text-primary-green' 
+              ? 'bg-emerald-50 text-primary-green font-extrabold' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
@@ -678,9 +863,9 @@ export default function ShopBusinessScreen({
         </button>
         <button
           onClick={() => { playClickSound(); setActiveTab('utility'); }}
-          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
             activeTab === 'utility' 
-              ? 'bg-emerald-50 text-primary-green' 
+              ? 'bg-emerald-50 text-primary-green font-extrabold' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
@@ -688,29 +873,49 @@ export default function ShopBusinessScreen({
         </button>
         <button
           onClick={() => { playClickSound(); setActiveTab('inventory'); }}
-          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
             activeTab === 'inventory' 
-              ? 'bg-emerald-50 text-primary-green' 
+              ? 'bg-emerald-50 text-primary-green font-extrabold' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
           মাল স্টক
         </button>
         <button
-          onClick={() => { playClickSound(); setActiveTab('buy_sell'); }}
-          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
-            activeTab === 'buy_sell' 
-              ? 'bg-emerald-50 text-primary-green' 
+          onClick={() => { playClickSound(); setActiveTab('pos'); }}
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
+            activeTab === 'pos' 
+              ? 'bg-purple-50 text-purple-700 border border-purple-200/50 font-extrabold' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          কেনা-বেচা
+          পণ্য বিক্রয় (POS)
+        </button>
+        <button
+          onClick={() => { playClickSound(); setActiveTab('due'); }}
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
+            activeTab === 'due' 
+              ? 'bg-red-50 text-red-600 border border-red-200/50 font-extrabold' 
+              : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          বাকি খাতা (Due)
+        </button>
+        <button
+          onClick={() => { playClickSound(); setActiveTab('buy_sell'); }}
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
+            activeTab === 'buy_sell' 
+              ? 'bg-emerald-50 text-primary-green font-extrabold' 
+              : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          কেনা-বেচা ইতিহাস
         </button>
         <button
           onClick={() => { playClickSound(); setActiveTab('analytics'); }}
-          className={`flex-1 py-1.5 px-0.5 text-center text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
+          className={`shrink-0 py-1.5 px-3 text-center text-xs font-bold rounded-xl transition-all ${
             activeTab === 'analytics' 
-              ? 'bg-amber-50 text-amber-700 border border-amber-200/50' 
+              ? 'bg-amber-50 text-amber-700 border border-amber-200/50 font-extrabold' 
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
@@ -922,42 +1127,94 @@ export default function ShopBusinessScreen({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {inventoryItems.map((item) => (
-                    <div key={item.id} className="border border-slate-100 rounded-xl p-3 bg-slate-50/50 flex flex-col gap-1.5 text-xs relative">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <span className="font-extrabold text-slate-800 text-sm">{item.name}</span>
-                          <span className="ml-2 font-mono text-[10px] text-slate-400">{item.dateAdded}</span>
+                  {inventoryItems.map((item) => {
+                    const threshold = item.alertThreshold !== undefined ? item.alertThreshold : 5;
+                    const isLowStock = item.quantity <= threshold;
+                    
+                    return (
+                      <div key={item.id} className={`border rounded-xl p-3 flex flex-col gap-1.5 text-xs relative ${
+                        isLowStock && item.quantity > 0 
+                          ? 'border-rose-200 bg-rose-50/20' 
+                          : item.quantity === 0 
+                            ? 'border-slate-200 bg-slate-150/40 opacity-75' 
+                            : 'border-slate-100 bg-slate-50/50'
+                      }`}>
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-extrabold text-slate-800 text-sm">{item.name}</span>
+                              {item.category && (
+                                <span className="bg-emerald-50 text-emerald-700 border border-emerald-100 px-1.5 py-0.5 rounded text-[9px] font-bold">
+                                  {item.category}
+                                </span>
+                              )}
+                              {isLowStock && item.quantity > 0 && (
+                                <span className="bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded text-[9px] font-black animate-pulse">
+                                  কম স্টক!
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400">
+                              <span>যোগের তারিখ: {item.dateAdded}</span>
+                              {item.barcode && (
+                                <span className="font-mono text-slate-500 bg-slate-100 px-1 py-0.2 rounded">
+                                  ║ {item.barcode}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => { playClickSound(); onDeleteInventory(item.id); }}
+                            className="p-1 hover:bg-red-50 text-slate-400 hover:text-red-500 rounded-lg transition-all absolute top-2.5 right-2"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                        <button
-                          onClick={() => { playClickSound(); onDeleteInventory(item.id); }}
-                          className="p-1 hover:bg-red-50 text-slate-300 hover:text-red-500 rounded-lg transition-all absolute top-2.5 right-2 text-slate-400"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
 
-                      <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100/60 text-[10px] text-slate-600 font-medium text-center">
-                        <div>
-                          <span className="text-slate-400 block font-bold">স্টক পরিমাণ</span>
-                          <span className="font-bold text-slate-800 text-xs">{toBengaliDigit(item.quantity)} {item.unit}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block font-bold">কিনাদর</span>
-                          <span className="font-bold text-amber-600 font-mono text-xs">৳ {toBengaliDigit(item.costPrice)}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block font-bold">বিক্রয়দর</span>
-                          <span className="font-bold text-emerald-600 font-mono text-xs">৳ {toBengaliDigit(item.sellPrice)}</span>
-                        </div>
-                      </div>
+                        {item.supplierName && (
+                          <div className="text-[10px] text-slate-500 border-t border-slate-100/50 pt-1">
+                            সরবরাহকারী: <span className="font-bold text-slate-700">{item.supplierName}</span>
+                          </div>
+                        )}
 
-                      <div className="bg-emerald-50/50 p-2 rounded-lg text-[10px] flex justify-between font-bold text-slate-700">
-                        <span>মোট স্টক ইনভেস্টমেন্ট:</span>
-                        <span className="text-slate-900 font-extrabold text-xs">৳ {toBengaliDigit(item.costPrice * item.quantity)}</span>
+                        <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100/60 text-[10px] text-slate-600 font-medium text-center">
+                          <div>
+                            <span className="text-slate-400 block font-bold">স্টক পরিমাণ</span>
+                            <span className={`font-bold text-xs ${isLowStock ? 'text-rose-600 font-black' : 'text-slate-800'}`}>
+                              {toBengaliDigit(item.quantity)} {item.unit}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block font-bold">কিনাদর</span>
+                            <span className="font-bold text-amber-600 font-mono text-xs">৳ {toBengaliDigit(item.costPrice)}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block font-bold">বিক্রয়দর</span>
+                            <span className="font-bold text-emerald-600 font-mono text-xs">৳ {toBengaliDigit(item.sellPrice)}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2.5 pt-1">
+                          <div className="bg-emerald-50/50 p-2 rounded-lg text-[10px] flex-1 flex justify-between font-bold text-slate-700">
+                            <span>মোট ইনভেস্টমেন্ট:</span>
+                            <span className="text-slate-900 font-extrabold text-xs">৳ {toBengaliDigit(item.costPrice * item.quantity)}</span>
+                          </div>
+                          {item.quantity > 0 ? (
+                            <button
+                              onClick={() => { playClickSound(); handleInitiateSellStock(item); }}
+                              className="bg-primary-green hover:bg-emerald-700 text-white font-black text-[10px] px-3.5 py-2 rounded-lg flex items-center gap-1 transition-all active:scale-95 shadow-xs shrink-0"
+                            >
+                              <TrendingUp className="w-3.5 h-3.5" /> বিক্রি করুন
+                            </button>
+                          ) : (
+                            <span className="text-rose-500 font-extrabold text-[10px] bg-rose-50 border border-rose-100 px-2 py-1.5 rounded-lg text-center shrink-0">
+                              স্টক আউট
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1000,11 +1257,23 @@ export default function ShopBusinessScreen({
               <div className="border-t border-dashed border-slate-100" />
 
               <div className="flex justify-between items-center px-2">
-                <span className="text-slate-500 font-bold text-[11px]">নিট মুনাফা / ব্যালেন্স:</span>
+                <span className="text-slate-500 font-bold text-[11px]">নিট ব্যালেন্স (বেচা - কেনা):</span>
                 <span className={`font-mono text-xs font-black ${periodBalance >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
                   ৳ {toBengaliDigit(periodBalance.toFixed(1))}
                 </span>
               </div>
+
+              {periodProfit > 0 && (
+                <div className="flex justify-between items-center px-2 bg-emerald-50/50 py-1.5 rounded-lg border border-emerald-100/50">
+                  <span className="text-emerald-700 font-extrabold text-[11px] flex items-center gap-1">
+                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                    মোট বিক্রি লাভ:
+                  </span>
+                  <span className="font-mono text-xs font-black text-emerald-600">
+                    ৳ {toBengaliDigit(periodProfit.toFixed(1))}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Calendar Switch Tabs */}
@@ -1130,6 +1399,14 @@ export default function ShopBusinessScreen({
                             <span className="font-bold text-slate-800 truncate block max-w-[60px]">{r.itemName}</span>
                             <span className="text-slate-500 text-[9px] whitespace-nowrap font-bold">{toBengaliDigit(r.quantity)}</span>
                           </div>
+
+                          {r.profit !== undefined && (
+                            <div className="flex justify-between items-center bg-emerald-100/55 px-1 py-0.5 rounded text-[9px] mt-1 text-emerald-800 font-bold">
+                              <span>লাভ:</span>
+                              <span>৳ {toBengaliDigit(r.profit)}</span>
+                            </div>
+                          )}
+
                           <div className="flex justify-between items-center mt-1.5 text-[10px]">
                             <span className="text-[8px] text-slate-400 font-mono">{r.date}</span>
                             <span className="font-mono text-emerald-600 font-bold">৳ {toBengaliDigit(r.amount)}</span>
@@ -1224,10 +1501,24 @@ export default function ShopBusinessScreen({
                   </div>
                 </div>
 
+                {/* Sales Profit Card */}
+                <div className="bg-emerald-50/50 p-2.5 rounded-xl border border-emerald-100/60 text-slate-705">
+                  <div className="flex justify-between font-extrabold text-emerald-800">
+                    <span className="flex items-center gap-1.5 text-xs">
+                      <TrendingUp className="w-4 h-4 text-emerald-600" />
+                      ২. মালামাল বিক্রি থেকে অর্জিত লাভ (মুনাফা)
+                    </span>
+                    <span className="font-mono text-emerald-600">৳ {toBengaliDigit(totalSalesProfit)}</span>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1 pl-5.5 leading-relaxed">
+                    এটি কেনা দাম এবং বিক্রি দামের মধ্যবর্তী ব্যবধান থেকে হিসাব করা লাভ।
+                  </p>
+                </div>
+
                 {/* Stock investment Bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-slate-600 font-medium">
-                    <span>২. মালামাল স্টক ইনভেস্টমেন্ট</span>
+                    <span>৩. মালামাল স্টক ইনভেস্টমেন্ট</span>
                     <span className="font-bold text-slate-800">৳ {toBengaliDigit(totalInventoryStockCost)}</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
@@ -1238,7 +1529,7 @@ export default function ShopBusinessScreen({
                 {/* Rent expenses Bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-slate-600 font-medium">
-                    <span>৩. দোকান ঘর ভাড়া ব্যয়</span>
+                    <span>৪. দোকান ঘর ভাড়া ব্যয়</span>
                     <span className="font-bold text-slate-800">৳ {toBengaliDigit(totalRentPaid)}</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
@@ -1249,7 +1540,7 @@ export default function ShopBusinessScreen({
                 {/* Electric expenses Bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-slate-600 font-medium">
-                    <span>৪. বিদ্যুৎ / কারেন্ট বিল পরিশোধ</span>
+                    <span>৫. বিদ্যুৎ / কারেন্ট বিল পরিশোধ</span>
                     <span className="font-bold text-slate-800">৳ {toBengaliDigit(totalUtilityPaid)}</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
@@ -1271,6 +1562,395 @@ export default function ShopBusinessScreen({
                 অভিভাবক টিপস: লাভ বাড়ানোর জন্য অপ্রয়োজনীয় বিদ্যুৎ খরচ কমান এবং মালের স্টক বৃদ্ধির সাথে সাথে ক্যাশ বিক্রির পরিমাণ বাড়ানোর চেষ্টা করুন। বকেয়া ভাড়া ও দেনার তাগিদ করুন নিয়মিত।
               </p>
             </div>
+          </div>
+        )}
+
+        {/* =============== TAB: POS PRODUCT SALES =============== */}
+        {activeTab === 'pos' && (
+          <div className="space-y-4 text-left">
+            {/* POS Sales Panel */}
+            <div className="bg-white border border-slate-100 rounded-2xl p-4 space-y-4 shadow-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <span className="font-extrabold text-xs text-slate-800 flex items-center gap-1.5">
+                  <ShoppingCart className="w-4 h-4 text-purple-600" />
+                  পণ্য বিক্রয় কাউন্টার (POS)
+                </span>
+                <span className="text-[9px] bg-purple-50 text-purple-700 px-2 py-0.5 rounded-full font-bold">লাইভ কাউন্টার</span>
+              </div>
+
+              <div className="space-y-3.5 text-xs">
+                {/* Barcode Quick Search / Scanner Input */}
+                <div>
+                  <label className="block text-slate-500 font-bold mb-1">বারকোড সার্চ / স্ক্যানার</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      placeholder="পণ্য বারকোড লিখুন..."
+                      className="w-full border border-slate-200 rounded-lg p-2 pl-8 font-semibold bg-slate-50 text-slate-800 focus:ring-1 focus:ring-purple-400 focus:outline-none"
+                      onChange={(e) => {
+                        const bVal = e.target.value.trim();
+                        if (!bVal) return;
+                        const found = inventoryItems.find(item => item.barcode === bVal);
+                        if (found) {
+                          setPosSelectedId(found.id);
+                          setPosPrice(found.sellPrice.toString());
+                          setPosQty('1');
+                          playClickSound();
+                        }
+                      }}
+                    />
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3" />
+                  </div>
+                </div>
+
+                {/* Product Dropdown */}
+                <div>
+                  <label className="block text-slate-500 font-bold mb-1">পণ্য নির্বাচন করুন <span className="text-red-500">*</span></label>
+                  <select
+                    value={posSelectedId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setPosSelectedId(id);
+                      const found = inventoryItems.find(item => item.id === id);
+                      if (found) {
+                        setPosPrice(found.sellPrice.toString());
+                        setPosQty('1');
+                      } else {
+                        setPosPrice('');
+                      }
+                      playClickSound();
+                    }}
+                    className="w-full border border-slate-200 rounded-lg p-2 font-bold bg-white text-slate-850 focus:ring-1 focus:ring-purple-400 focus:outline-none"
+                  >
+                    <option value="">-- পণ্য সিলেক্ট করুন --</option>
+                    {inventoryItems.map(item => (
+                      <option key={item.id} value={item.id} disabled={item.quantity <= 0}>
+                        {item.name} {item.category ? `(${item.category})` : ''} - স্টক: {toBengaliDigit(item.quantity)} {item.unit} {item.quantity <= 0 ? '(স্টক আউট)' : `[৳ ${toBengaliDigit(item.sellPrice)}]`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {(() => {
+                  const selectedItem = inventoryItems.find(item => item.id === posSelectedId);
+                  if (!selectedItem) return null;
+
+                  const pQty = parseFloat(posQty) || 0;
+                  const pPrice = parseFloat(posPrice) || 0;
+                  const pDiscount = parseFloat(posDiscount) || 0;
+                  const subTotal = pQty * pPrice;
+                  const finalTotal = Math.max(0, subTotal - pDiscount);
+                  
+                  const pCash = parseFloat(posCashGiven) || 0;
+                  const returnChange = pCash >= finalTotal ? pCash - finalTotal : 0;
+                  const dueAmt = pCash < finalTotal ? finalTotal - pCash : 0;
+                  
+                  const minPrice = selectedItem.minPrice || 0;
+                  const isBelowMin = minPrice > 0 && pPrice < minPrice;
+
+                  const hasStockWarning = pQty > selectedItem.quantity;
+
+                  const handleCompletePOSSale = (e: React.FormEvent) => {
+                    e.preventDefault();
+                    if (!selectedItem) return;
+                    if (pQty <= 0) {
+                      alert('বিক্রয়ের পরিমাণ অবশ্যই ০ এর বেশি হতে হবে!');
+                      return;
+                    }
+                    if (hasStockWarning) {
+                      alert(`দুঃখিত! এই পণ্যটির স্টক পরিমাণ মাত্র ${toBengaliDigit(selectedItem.quantity)} ${selectedItem.unit}। অতিরিক্ত বিক্রি করা যাবে না!`);
+                      return;
+                    }
+                    if (isBelowMin) {
+                      const confirmSell = window.confirm(`সতর্কতা: বিক্রয়মূল্য পণ্যটির সেটকৃত ন্যূনতম বিক্রয়মূল্যের (৳ ${toBengaliDigit(minPrice)}) চেয়ে কম! আপনি কি এই দামে বিক্রি করতে চান?`);
+                      if (!confirmSell) return;
+                    }
+
+                    // Calculate profit: (sellPrice - costPrice) * qty - discount
+                    const unitProfit = pPrice - selectedItem.costPrice;
+                    const totalProfit = (unitProfit * pQty) - pDiscount;
+
+                    const extraBsFields: Partial<BuySellRecord> = {
+                      category: selectedItem.category,
+                      barcode: selectedItem.barcode,
+                      customerName: posCustomerName.trim() || undefined,
+                      customerPhone: posCustomerPhone.trim() || undefined,
+                      discount: pDiscount || undefined,
+                      paidAmount: pCash || undefined,
+                      dueAmount: dueAmt || undefined,
+                      changeAmount: returnChange || undefined,
+                      totalOriginalAmount: subTotal,
+                      isDuePaid: dueAmt === 0,
+                      duePayments: []
+                    };
+
+                    // 1. Add BuySell Sale record
+                    onAddBuySell(
+                      selectedItem.name,
+                      finalTotal,
+                      'SELL',
+                      `${pQty} ${selectedItem.unit}`,
+                      new Date().toISOString().split('T')[0], // YYYY-MM-DD
+                      selectedItem.costPrice,
+                      totalProfit,
+                      extraBsFields
+                    );
+
+                    // 2. Reduce stock quantity
+                    if (onUpdateInventoryQty) {
+                      onUpdateInventoryQty(selectedItem.id, selectedItem.quantity - pQty);
+                    }
+
+                    // Generate receipt details
+                    const savedRecord: BuySellRecord = {
+                      id: 'bs_temp_' + Date.now(),
+                      itemName: selectedItem.name,
+                      amount: finalTotal,
+                      type: 'SELL',
+                      date: new Date().toLocaleDateString('en-GB'),
+                      quantity: `${pQty} ${selectedItem.unit}`,
+                      costPrice: selectedItem.costPrice,
+                      profit: totalProfit,
+                      ...extraBsFields
+                    };
+
+                    setReceiptRecord(savedRecord);
+                    setIsReceiptOpen(true);
+
+                    // Reset POS form
+                    setPosSelectedId('');
+                    setPosQty('1');
+                    setPosPrice('');
+                    setPosDiscount('0');
+                    setPosCustomerName('');
+                    setPosCustomerPhone('');
+                    setPosCashGiven('');
+                    playClickSound();
+                  };
+
+                  return (
+                    <form onSubmit={handleCompletePOSSale} className="space-y-3 pt-3 border-t border-dashed border-slate-200">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-slate-500 font-bold mb-1">বিক্রয় পরিমাণ ({selectedItem.unit}) <span className="text-red-500">*</span></label>
+                          <input
+                            type="number"
+                            required
+                            min="0.01"
+                            step="any"
+                            max={selectedItem.quantity}
+                            value={posQty}
+                            onChange={(e) => setPosQty(e.target.value)}
+                            className={`w-full border rounded-lg p-2 font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-purple-400 ${hasStockWarning ? 'border-red-500 bg-red-50' : 'border-slate-200 bg-white'}`}
+                          />
+                          {hasStockWarning && (
+                            <span className="text-[9px] text-red-500 font-bold block mt-0.5">স্টকে মাত্র {toBengaliDigit(selectedItem.quantity)} {selectedItem.unit} আছে।</span>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block text-slate-500 font-bold mb-1">বিক্রয় দর (৳ / ইউনিট) <span className="text-red-500">*</span></label>
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            step="any"
+                            value={posPrice}
+                            onChange={(e) => setPosPrice(e.target.value)}
+                            className={`w-full border rounded-lg p-2 font-bold text-slate-850 font-mono focus:outline-none focus:ring-1 focus:ring-purple-400 ${isBelowMin ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'}`}
+                          />
+                          {isBelowMin && (
+                            <span className="text-[9px] text-amber-600 font-bold block mt-0.5">ন্যূনতম মূল্য ৳ {toBengaliDigit(minPrice)} এর নিচে!</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Discount Input */}
+                      <div>
+                        <label className="block text-slate-500 font-bold mb-1">ডিসকাউন্ট দিন (টাকায় - ৳)</label>
+                        <input
+                          type="number"
+                          placeholder="উদাঃ ৫০"
+                          min="0"
+                          value={posDiscount}
+                          onChange={(e) => setPosDiscount(e.target.value)}
+                          className="w-full border border-slate-200 rounded-lg p-2 font-bold bg-white text-slate-855 font-mono focus:outline-none focus:ring-1 focus:ring-purple-400"
+                        />
+                      </div>
+
+                      {/* Customer Info */}
+                      <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-lg space-y-2">
+                        <span className="font-bold text-[10px] text-slate-400 block uppercase tracking-wider">কাস্টমার তথ্য (বাকি বিক্রির জন্য আবশ্যক)</span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <input
+                              type="text"
+                              placeholder="কাস্টমার নাম"
+                              value={posCustomerName}
+                              onChange={(e) => setPosCustomerName(e.target.value)}
+                              className="w-full border border-slate-200 rounded-lg p-2 text-[11px] font-semibold bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-purple-400"
+                            />
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              placeholder="মোবাইল নম্বর"
+                              value={posCustomerPhone}
+                              onChange={(e) => setPosCustomerPhone(e.target.value)}
+                              className="w-full border border-slate-200 rounded-lg p-2 text-[11px] font-semibold bg-white text-slate-800 font-mono focus:outline-none focus:ring-1 focus:ring-purple-400"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Cash Paid input */}
+                      <div className="grid grid-cols-2 gap-3 items-center pt-2 border-t border-slate-100/60">
+                        <div>
+                          <label className="block text-purple-900 font-extrabold mb-1">কাস্টমারের দেওয়া টাকা (৳)</label>
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            placeholder="৳"
+                            value={posCashGiven}
+                            onChange={(e) => setPosCashGiven(e.target.value)}
+                            className="w-full border border-purple-200 rounded-lg p-2 font-bold bg-white text-purple-950 font-mono focus:outline-none focus:ring-1 focus:ring-purple-400"
+                          />
+                        </div>
+                        <div className="bg-slate-100/75 p-2 rounded-lg text-right h-full flex flex-col justify-center">
+                          <span className="text-[10px] text-slate-400 font-bold block">মোট মূল্য</span>
+                          <span className="text-slate-850 font-black text-sm block font-mono">৳ {toBengaliDigit(finalTotal)}</span>
+                        </div>
+                      </div>
+
+                      {/* Real-time Change / Due feedback display */}
+                      <div className="flex justify-between items-center bg-purple-50/50 p-2.5 rounded-xl border border-purple-100 text-[11px] font-bold">
+                        {dueAmt > 0 ? (
+                          <div className="flex justify-between w-full text-red-650">
+                            <span>বকেয়া (বাকি থাকবে):</span>
+                            <span className="font-extrabold font-mono">৳ {toBengaliDigit(dueAmt)}</span>
+                          </div>
+                        ) : (
+                          <div className="flex justify-between w-full text-purple-800">
+                            <span>ফেরত পাবেন (চেঞ্জ):</span>
+                            <span className="font-extrabold font-mono text-emerald-600">৳ {toBengaliDigit(returnChange)}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Submit Buttons */}
+                      <button
+                        type="submit"
+                        className="w-full bg-purple-600 hover:bg-purple-700 text-white font-extrabold py-3 rounded-xl transition-all shadow-md active:scale-95 text-center text-xs tracking-wider uppercase mt-1 flex items-center justify-center gap-1.5"
+                      >
+                        <CheckCircle className="w-4 h-4" /> বিক্রয় সম্পন্ন ও রশিদ প্রিন্ট
+                      </button>
+                    </form>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* =============== TAB: DUE TRACKER (বাকি খাতা) =============== */}
+        {activeTab === 'due' && (
+          <div className="space-y-4 text-left">
+            {/* Due Search */}
+            <div className="bg-white border border-slate-100 rounded-2xl p-3 shadow-xs">
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="কাস্টমারের নাম বা মোবাইল দিয়ে খুঁজুন..."
+                  value={dueQuery}
+                  onChange={(e) => setDueQuery(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg p-2 pl-8 text-xs font-semibold bg-slate-50 text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-3" />
+              </div>
+            </div>
+
+            {/* Due List */}
+            {(() => {
+              // Find all SELL transactions with a dueAmount > 0
+              const dueRecords = buySellRecords.filter(r => 
+                r.type === 'SELL' && 
+                r.dueAmount && r.dueAmount > 0 &&
+                (!dueQuery || 
+                  (r.customerName && r.customerName.toLowerCase().includes(dueQuery.toLowerCase())) ||
+                  (r.customerPhone && r.customerPhone.includes(dueQuery)))
+              );
+
+              const totalDues = dueRecords.reduce((sum, r) => sum + (r.dueAmount || 0), 0);
+
+              return (
+                <div className="space-y-3">
+                  {/* Due Metrics */}
+                  <div className="bg-rose-50 border border-rose-100 rounded-2xl p-3.5 flex justify-between items-center text-xs">
+                    <span className="font-extrabold text-rose-800">মোট বকেয়া বকেয়া (Due Amount):</span>
+                    <span className="font-black text-rose-700 text-sm font-mono">৳ {toBengaliDigit(totalDues)}</span>
+                  </div>
+
+                  <div className="bg-white border border-slate-100 rounded-2xl p-3.5 space-y-3 shadow-xs">
+                    <span className="font-extrabold text-xs text-slate-800 block pb-2 border-b border-slate-100">বাকি খাতার তালিকা</span>
+
+                    {dueRecords.length === 0 ? (
+                      <div className="py-8 text-center text-slate-400 text-xs">
+                        কোনো বকেয়া (বাকি) হিসেব পাওয়া যায়নি।
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {dueRecords.map(r => (
+                          <div key={r.id} className="border border-rose-100 rounded-xl p-3 bg-rose-50/10 space-y-2 relative">
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <span className="font-extrabold text-slate-800 text-xs block">{r.customerName || 'বেনামী কাস্টমার'}</span>
+                                <span className="text-[10px] text-slate-400 font-mono block">{r.customerPhone || 'মোবাইল নম্বর নেই'}</span>
+                              </div>
+                              <span className="text-[10px] bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full font-extrabold">
+                                ৳ {toBengaliDigit(r.dueAmount || 0)} বাকি
+                              </span>
+                            </div>
+
+                            <div className="text-[10px] text-slate-500 space-y-0.5 border-t border-slate-100 pt-1.5">
+                              <div>পণ্য: <span className="font-bold text-slate-700">{r.itemName} ({toBengaliDigit(r.quantity)})</span></div>
+                              <div>বিক্রয় মূল্য: <span className="font-bold text-slate-750 font-mono">৳ {toBengaliDigit(r.amount)}</span></div>
+                              <div>তারিখ: <span className="font-mono text-slate-450">{r.date}</span></div>
+                            </div>
+
+                            {/* Paid back payments logs */}
+                            {r.duePayments && r.duePayments.length > 0 && (
+                              <div className="bg-white border border-slate-100 p-2 rounded-lg text-[9px] space-y-1">
+                                <span className="font-bold text-slate-400 block border-b border-slate-50 pb-0.5">পরিশোধ ইতিহাস:</span>
+                                {r.duePayments.map((p, idx) => (
+                                  <div key={idx} className="flex justify-between text-slate-600">
+                                    <span>{p.date} ({p.note || 'আদায়'})</span>
+                                    <span className="text-emerald-600 font-bold">+ ৳ {toBengaliDigit(p.amount)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            <div className="flex gap-2 pt-1">
+                              <button
+                                onClick={() => {
+                                  playClickSound();
+                                  setSelectedDueRecord(r);
+                                  setDuePaybackAmount(r.dueAmount ? r.dueAmount.toString() : '');
+                                  setIsDuePaybackOpen(true);
+                                }}
+                                className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-extrabold py-2 rounded-lg text-[10px] text-center transition-all active:scale-95"
+                              >
+                                বাকি টাকা আদায়
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -1543,92 +2223,380 @@ export default function ShopBusinessScreen({
         </div>
       )}
 
-      {/* MODAL 3: ADD INVENTORY ITEM */}
-      {isAddInvOpen && (
+      {/* MODAL 2A: POS RETAIL RECEIPT */}
+      {isReceiptOpen && receiptRecord && (
         <div className="absolute inset-0 bg-[#00000080] backdrop-blur-xs flex items-center justify-center p-4 z-[999]">
-          <form onSubmit={handleAddInventorySubmit} className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-scale-in text-left">
-            <div className="bg-primary-green text-white px-4 py-3 font-bold text-sm">নতুন মাল স্টক ভুক্তি</div>
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-scale-in text-left border-2 border-dashed border-slate-300">
+            <div className="bg-purple-600 text-white px-4 py-3 font-bold text-sm flex justify-between items-center">
+              <span className="flex items-center gap-1.5">
+                <Printer className="w-4 h-4" /> বিক্রয় রশিদ (POS Memo)
+              </span>
+              <button 
+                type="button" 
+                onClick={() => { playClickSound(); setIsReceiptOpen(false); }} 
+                className="text-white hover:text-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="p-5 space-y-4 text-xs font-mono text-slate-800 bg-amber-50/15">
+              {/* Receipt Header */}
+              <div className="text-center space-y-1 pb-3 border-b border-dashed border-slate-300">
+                <h4 className="font-black text-sm uppercase">দোকান ব্যবসা খাতা</h4>
+                <p className="text-[10px] text-slate-500">স্মার্ট রিটেইল ও ডিজিটাল পিওএস</p>
+                <div className="text-[9px] text-slate-400">তারিখ: {receiptRecord.date} | সময়: {new Date().toLocaleTimeString()}</div>
+              </div>
+
+              {/* Customer details if present */}
+              {(receiptRecord.customerName || receiptRecord.customerPhone) && (
+                <div className="text-[10px] bg-slate-50 p-2 rounded-lg border border-slate-100">
+                  <span className="font-extrabold text-slate-600 block text-[9px] uppercase tracking-wider mb-0.5">ক্রেতার বিবরণ</span>
+                  {receiptRecord.customerName && <div>নাম: <span className="font-bold">{receiptRecord.customerName}</span></div>}
+                  {receiptRecord.customerPhone && <div>মোবাইল: <span className="font-bold">{receiptRecord.customerPhone}</span></div>}
+                </div>
+              )}
+
+              {/* Items Table */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between font-bold border-b border-dashed border-slate-200 pb-1 text-[10px] text-slate-400">
+                  <span>পণ্য ও পরিমাণ</span>
+                  <span>মোট মূল্য</span>
+                </div>
+                <div className="flex justify-between items-start pt-1">
+                  <div>
+                    <span className="font-extrabold block text-slate-900">{receiptRecord.itemName}</span>
+                    <span className="text-[10px] text-slate-500">পরিমাণ: {toBengaliDigit(receiptRecord.quantity)}</span>
+                  </div>
+                  <span className="font-bold text-slate-900">৳ {toBengaliDigit(receiptRecord.amount + (receiptRecord.discount || 0))}</span>
+                </div>
+              </div>
+
+              {/* Price Calculation Breakdowns */}
+              <div className="border-t border-dashed border-slate-200 pt-3 space-y-1.5 text-right font-bold text-[11px]">
+                {receiptRecord.discount && receiptRecord.discount > 0 ? (
+                  <div className="flex justify-between text-slate-500">
+                    <span>ডিসকাউন্ট:</span>
+                    <span>- ৳ {toBengaliDigit(receiptRecord.discount)}</span>
+                  </div>
+                ) : null}
+                <div className="flex justify-between text-slate-900 text-sm font-black border-t border-slate-100 pt-1.5">
+                  <span>সর্বমোট প্রদেয় (Net Payable):</span>
+                  <span>৳ {toBengaliDigit(receiptRecord.amount)}</span>
+                </div>
+                <div className="flex justify-between text-purple-700">
+                  <span>কাস্টমার পরিশোধ করেছেন:</span>
+                  <span>৳ {toBengaliDigit(receiptRecord.paidAmount || 0)}</span>
+                </div>
+                
+                {receiptRecord.dueAmount && receiptRecord.dueAmount > 0 ? (
+                  <div className="flex justify-between text-rose-600 bg-rose-50 px-2 py-1 rounded">
+                    <span>বকেয়া পরিমাণ (বাকি):</span>
+                    <span>৳ {toBengaliDigit(receiptRecord.dueAmount)}</span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between text-primary-green">
+                    <span>ফেরত টাকা (চেঞ্জ):</span>
+                    <span>৳ {toBengaliDigit(receiptRecord.changeAmount || 0)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Note */}
+              <div className="text-center pt-3 border-t border-dashed border-slate-300 text-[10px] text-slate-400 italic">
+                ধন্যবাদ! আবার আসবেন।
+              </div>
+            </div>
+
+            {/* Print and Actions footer */}
+            <div className="bg-slate-50 px-4 py-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  playClickSound();
+                  alert("ডিভাইসে প্রিন্টার পাওয়া যায়নি! ডেমো প্রিন্ট সফল হয়েছে।");
+                }}
+                className="flex-1 bg-purple-600 hover:bg-purple-700 text-white py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1"
+              >
+                <Printer className="w-4 h-4" /> প্রিন্ট করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => { playClickSound(); setIsReceiptOpen(false); }}
+                className="bg-slate-200 hover:bg-slate-300 text-slate-700 px-4 py-2 rounded-xl text-xs font-bold transition-all"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2B: DUE PAYBACK COLLECTION */}
+      {isDuePaybackOpen && selectedDueRecord && (
+        <div className="absolute inset-0 bg-[#00000080] backdrop-blur-xs flex items-center justify-center p-4 z-[999]">
+          <form onSubmit={handleCollectDuePayment} className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-scale-in text-left">
+            <div className="bg-rose-600 text-white px-4 py-3 font-bold text-sm flex justify-between items-center">
+              <span>বাকি টাকা আদায় করুন</span>
+              <button 
+                type="button" 
+                onClick={() => { playClickSound(); setIsDuePaybackOpen(false); setSelectedDueRecord(null); }} 
+                className="text-white hover:text-rose-100 text-lg"
+              >
+                &times;
+              </button>
+            </div>
+            
             <div className="p-4 space-y-3.5 text-xs">
+              <div className="bg-rose-50 border border-rose-100 p-3 rounded-xl">
+                <div className="flex justify-between font-bold text-rose-800">
+                  <span>ক্রেতার নাম:</span>
+                  <span>{selectedDueRecord.customerName || 'বেনামী কাস্টমার'}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-slate-500 mt-1">
+                  <span>মোবাইল নম্বর:</span>
+                  <span className="font-mono">{selectedDueRecord.customerPhone || 'নেই'}</span>
+                </div>
+                <div className="flex justify-between font-black text-rose-900 border-t border-rose-200 mt-2 pt-2 text-sm">
+                  <span>মোট বকেয়া বকেয়া:</span>
+                  <span className="font-mono">৳ {toBengaliDigit(selectedDueRecord.dueAmount || 0)}</span>
+                </div>
+              </div>
+
               <div>
-                <label className="block text-slate-500 font-bold mb-1">মালের নাম</label>
+                <label className="block text-slate-500 font-bold mb-1">আদায়ের পরিমাণ (৳) <span className="text-red-500">*</span></label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  max={selectedDueRecord.dueAmount}
+                  placeholder="৳ আদায়ের পরিমাণ লিখুন"
+                  value={duePaybackAmount}
+                  onChange={(e) => setDuePaybackAmount(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg p-2.5 font-bold bg-slate-50 text-slate-800 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 font-bold mb-1">আদায় নোট (যেমন: ক্যাশ আদায়, বিকাশ ইত্যাদি)</label>
                 <input
                   type="text"
-                  required
-                  placeholder="যেমনঃ টাওয়েল, কসমেটিকস সামগ্রী"
-                  value={invName}
-                  onChange={(e) => setInvName(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-slate-50 text-slate-800"
+                  placeholder="উদাঃ ক্যাশে পরিশোধ পেলো"
+                  value={duePaybackNote}
+                  onChange={(e) => setDuePaybackNote(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg p-2.5 font-semibold bg-slate-50 text-slate-800"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-500 font-bold mb-1">পরিমাণ</label>
-                  <input
-                    type="number"
-                    required
-                    placeholder="যেমনঃ ১০০"
-                    value={invQty}
-                    onChange={(e) => setInvQty(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-slate-50 text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 font-bold mb-1">একক (ইউনিট)</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="যেমনঃ টি, কেজি, ডজন"
-                    value={invUnit}
-                    onChange={(e) => setInvUnit(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-slate-50 text-slate-800"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-500 font-bold mb-1">একক ক্রয়মূল্য (৳)</label>
-                  <input
-                    type="number"
-                    required
-                    placeholder="উদাঃ ৫০"
-                    value={invCost}
-                    onChange={(e) => setInvCost(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-slate-50 text-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-500 font-bold mb-1">একক বিক্রয়মূল্য (৳)</label>
-                  <input
-                    type="number"
-                    required
-                    placeholder="উদাঃ ৭৫"
-                    value={invSell}
-                    onChange={(e) => setInvSell(e.target.value)}
-                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-slate-50 text-slate-800"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-slate-500 font-bold mb-1">স্টক করার তারিখ</label>
-                <input
-                  type="date"
-                  required
-                  value={invDate}
-                  onChange={(e) => setInvDate(e.target.value)}
-                  className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-slate-50 text-slate-800"
-                />
-              </div>
-              <div className="flex gap-2.5 pt-2">
+
+              <div className="flex gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddInvOpen(false)}
+                  onClick={() => { playClickSound(); setIsDuePaybackOpen(false); setSelectedDueRecord(null); }}
                   className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-705 py-2 rounded-lg font-bold transition-all text-center"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 bg-primary-green hover:bg-emerald-700 text-white py-2 rounded-lg font-bold transition-all text-center"
+                  className="flex-1 bg-rose-600 hover:bg-rose-700 text-white py-2 rounded-lg font-bold transition-all text-center"
+                >
+                  আদায় নিশ্চিত করুন
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 3: ADD INVENTORY ITEM */}
+      {isAddInvOpen && (
+        <div className="absolute inset-0 bg-[#00000080] backdrop-blur-xs flex items-center justify-center p-4 z-[999]">
+          <form onSubmit={handleAddInventorySubmit} className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-scale-in text-left">
+            <div className="bg-primary-green text-white px-4 py-3 font-bold text-sm flex justify-between items-center">
+              <span>নতুন পণ্য স্টক ভুক্তি</span>
+              <button type="button" onClick={() => setIsAddInvOpen(false)} className="text-white hover:text-slate-200 text-lg">&times;</button>
+            </div>
+            <div className="p-4 space-y-3.5 max-h-[80vh] overflow-y-auto text-xs">
+              
+              {/* ১. পণ্য তথ্য */}
+              <div className="p-2.5 bg-slate-50 rounded-lg space-y-2 border border-slate-200/60">
+                <div className="text-primary-green font-bold text-[10px] uppercase tracking-wider">১. পণ্য বিবরণী</div>
+                <div>
+                  <label className="block text-slate-600 font-bold mb-1">পণ্যের নাম <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="যেমনঃ টাওয়েল, সাবান, তেল"
+                    value={invName}
+                    onChange={(e) => setInvName(e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">ক্যাটাগরি</label>
+                    <input
+                      type="text"
+                      placeholder="যেমনঃ মুদি, কসমেটিকস"
+                      value={invCategory}
+                      onChange={(e) => setInvCategory(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">বারকোড (ঐচ্ছিক)</label>
+                    <input
+                      type="text"
+                      placeholder="উদাঃ ৮৯০১২৩..."
+                      value={invBarcode}
+                      onChange={(e) => setInvBarcode(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-bold mb-1">ইউনিট (একক) নির্বাচন করুন <span className="text-red-500">*</span></label>
+                  <select
+                    value={['পিস (Pc)', 'কেজি (Kg)', 'গ্রাম (g)', 'ডজন', 'লিটার', 'প্যাকেট', 'কার্টন'].includes(invUnit) ? invUnit : 'কাস্টম'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'কাস্টম') {
+                        setInvUnit('');
+                      } else {
+                        setInvUnit(val);
+                      }
+                    }}
+                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                  >
+                    <option value="পিস (Pc)">পিস (Pc)</option>
+                    <option value="কেজি (Kg)">কেজি (Kg)</option>
+                    <option value="গ্রাম (g)">গ্রাম (g)</option>
+                    <option value="ডজন">ডজন</option>
+                    <option value="লিটার">লিটার</option>
+                    <option value="প্যাকেট">প্যাকেট</option>
+                    <option value="কার্টন">কার্টন</option>
+                    <option value="কাস্টম">কাস্টম ইউনিট (নিজে লিখুন)</option>
+                  </select>
+                  {!['পিস (Pc)', 'কেজি (Kg)', 'গ্রাম (g)', 'ডজন', 'লিটার', 'প্যাকেট', 'কার্টন'].includes(invUnit) && (
+                    <input
+                      type="text"
+                      required
+                      placeholder="কাস্টম একক লিখুন (উদাঃ গজ, বস্তা)"
+                      value={invUnit}
+                      onChange={(e) => setInvUnit(e.target.value)}
+                      className="w-full mt-1.5 border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* ২. ক্রয় তথ্য */}
+              <div className="p-2.5 bg-emerald-50/40 rounded-lg space-y-2 border border-emerald-100">
+                <div className="text-emerald-700 font-bold text-[10px] uppercase tracking-wider">২. ক্রয় তথ্য</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">ক্রয় পরিমাণ <span className="text-red-500">*</span></label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="যেমনঃ ১০০"
+                      value={invQty}
+                      onChange={(e) => setInvQty(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">ক্রয়মূল্য (প্রতি ইউনিট) <span className="text-red-500">*</span></label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="উদাঃ ৫০"
+                      value={invCost}
+                      onChange={(e) => setInvCost(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800 font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-500 font-bold mb-1">মোট ক্রয়মূল্য (স্বয়ংক্রিয়)</label>
+                  <div className="w-full border border-emerald-200 rounded-lg p-2 bg-white text-emerald-700 font-bold font-mono">
+                    ৳ {toBengaliDigit((parseFloat(invQty) || 0) * (parseFloat(invCost) || 0))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">সরবরাহকারী</label>
+                    <input
+                      type="text"
+                      placeholder="উদাঃ রহিম এন্টারপ্রাইজ"
+                      value={invSupplierName}
+                      onChange={(e) => setInvSupplierName(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">ক্রয়ের তারিখ</label>
+                    <input
+                      type="date"
+                      required
+                      value={invDate}
+                      onChange={(e) => setInvDate(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* ৩. বিক্রয় মূল্য ও সতর্কতা */}
+              <div className="p-2.5 bg-slate-50 rounded-lg space-y-2 border border-slate-200/60">
+                <div className="text-primary-green font-bold text-[10px] uppercase tracking-wider">৩. বিক্রয়মূল্য ও স্টক সীমা</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">ডিফল্ট বিক্রয়মূল্য <span className="text-red-500">*</span></label>
+                    <input
+                      type="number"
+                      required
+                      placeholder="উদাঃ ৭৫"
+                      value={invSell}
+                      onChange={(e) => setInvSell(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-bold mb-1">ন্যূনতম বিক্রয়মূল্য</label>
+                    <input
+                      type="number"
+                      placeholder="উদাঃ ৬০"
+                      value={invMinPrice}
+                      onChange={(e) => setInvMinPrice(e.target.value)}
+                      className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800 font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-bold mb-1">স্টক সতর্কবার্তা সীমা (Alert)</label>
+                  <input
+                    type="number"
+                    placeholder="৫"
+                    value={invAlertThreshold}
+                    onChange={(e) => setInvAlertThreshold(e.target.value)}
+                    className="w-full border border-slate-200 rounded-lg p-2 font-semibold bg-white text-slate-800 font-mono"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">মালের স্টক এই সংখ্যার নিচে নামলে লাল নোটিফিকেশন এলার্ট দিবে।</p>
+                </div>
+              </div>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddInvOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-lg font-bold transition-all text-center"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 bg-primary-green hover:bg-emerald-700 text-white py-2.5 rounded-lg font-bold transition-all text-center"
                 >
                   সংরক্ষণ করুন
                 </button>
@@ -1687,6 +2655,22 @@ export default function ShopBusinessScreen({
                 </div>
               </div>
 
+              {addType === 'SELL' && (
+                <div>
+                  <label className="block text-slate-600 font-bold mb-1 text-amber-700">
+                    মোট ক্রয়মূল্য / কেনা দাম (লাভ হিসাবের জন্য - ঐচ্ছিক)
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="উদাঃ ৩০০"
+                    value={manualCostPrice}
+                    onChange={(e) => setManualCostPrice(e.target.value)}
+                    className="w-full text-slate-800 border border-slate-200 bg-amber-50/20 p-2.5 rounded-lg outline-none focus:border-amber-500 focus:bg-white font-semibold"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-0.5">কেনা দামের তুলনায় বিক্রি দামের তফাৎ থেকে মুনাফা হিসাব করা হবে।</p>
+                </div>
+              )}
+
               <div>
                 <label className="block text-slate-600 font-semibold mb-1 font-bold">লেনদেনের তারিখ</label>
                 <input
@@ -1711,6 +2695,100 @@ export default function ShopBusinessScreen({
                   className="flex-1 bg-primary-green hover:bg-dark-green text-white font-semibold py-2 rounded-lg font-bold transition-all text-center"
                 >
                   সংরক্ষণ করুন
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: SELL INVENTORY STOCK */}
+      {isSellStockOpen && selectedStockItem && (
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-[999]">
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl animate-scale-in">
+            <div className="bg-primary-green text-white px-4 py-3 flex justify-between items-center">
+              <span className="font-bold text-xs">
+                স্টক থেকে পণ্য বিক্রি করুন
+              </span>
+              <button onClick={() => setIsSellStockOpen(false)} className="p-1 hover:bg-white/20 rounded-full">
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
+            
+            <form onSubmit={handleSellStockSubmit} className="p-4 space-y-3.5 text-xs text-left">
+              <div className="bg-emerald-50/60 p-3 rounded-xl border border-emerald-100/50 space-y-1">
+                <p className="text-slate-500 font-bold text-[10px] uppercase">নির্বাচিত পণ্য</p>
+                <p className="font-bold text-slate-800 text-sm">{selectedStockItem.name}</p>
+                <div className="flex justify-between text-[11px] text-slate-500 pt-1">
+                  <span>বর্তমানে স্টকে আছে: <b className="text-slate-700">{toBengaliDigit(selectedStockItem.quantity)} {selectedStockItem.unit}</b></span>
+                  <span>ক্রয়মূল্য (একক): <b className="text-amber-700">৳ {toBengaliDigit(selectedStockItem.costPrice)}</b></span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-bold mb-1">বিক্রয়ের পরিমাণ ({selectedStockItem.unit})</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={selectedStockItem.quantity}
+                    value={sellQty}
+                    onChange={(e) => setSellQty(e.target.value)}
+                    className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-bold mb-1">একক বিক্রয়মূল্য (৳)</label>
+                  <input
+                    type="number"
+                    required
+                    value={sellPriceInput}
+                    onChange={(e) => setSellPriceInput(e.target.value)}
+                    className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-amber-50/50 p-2.5 rounded-lg border border-amber-100/30 text-[10px] text-slate-600 space-y-1">
+                <div className="flex justify-between font-medium">
+                  <span>মোট বিক্রয় মূল্য:</span>
+                  <span className="font-bold text-slate-800">৳ {toBengaliDigit((parseFloat(sellQty) || 0) * (parseFloat(sellPriceInput) || 0))}</span>
+                </div>
+                <div className="flex justify-between font-medium">
+                  <span>মোট স্টক ক্রয় মূল্য (কেনা দাম):</span>
+                  <span className="font-bold text-slate-800">৳ {toBengaliDigit((parseFloat(sellQty) || 0) * selectedStockItem.costPrice)}</span>
+                </div>
+                <div className="flex justify-between font-extrabold border-t border-dashed border-amber-200 pt-1 mt-1 text-emerald-800">
+                  <span className="flex items-center gap-1"><TrendingUp className="w-3.5 h-3.5 text-emerald-600" /> আনুমানিক লাভ:</span>
+                  <span className="text-emerald-600 font-black">৳ {toBengaliDigit(Math.max(0, ((parseFloat(sellQty) || 0) * (parseFloat(sellPriceInput) || 0)) - ((parseFloat(sellQty) || 0) * selectedStockItem.costPrice)))}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-bold mb-1">বিক্রয়ের তারিখ</label>
+                <input
+                  type="date"
+                  required
+                  value={sellDateInput}
+                  onChange={(e) => setSellDateInput(e.target.value)}
+                  className="w-full text-slate-800 border border-slate-200 bg-slate-50 p-2.5 rounded-lg outline-none focus:border-primary-green font-mono font-semibold"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsSellStockOpen(false)}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-705 py-2 rounded-lg font-bold transition-all text-center"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 bg-primary-green hover:bg-emerald-700 text-white font-semibold py-2 rounded-lg font-bold transition-all text-center"
+                >
+                  বিক্রি নিশ্চিত করুন
                 </button>
               </div>
             </form>

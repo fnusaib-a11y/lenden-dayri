@@ -58,6 +58,11 @@ import FarddScreen from './FarddScreen';
 import ShopBusinessScreen from './ShopBusinessScreen';
 import AdminPanel from './AdminPanel';
 import ProfileScreen from './ProfileScreen';
+import PrivacyPolicyScreen from './PrivacyPolicyScreen';
+import CustomerPortalScreen from './CustomerPortalScreen';
+
+// Import IndexedDB Offline Queue
+import { saveToOfflineQueue, syncOfflineData } from '../utils/indexedDB';
 
 interface PhoneEmulatorProps {
   externalNotiMsg: string | null;
@@ -86,7 +91,15 @@ export default function PhoneEmulator({
     }
   });
   const [currentScreen, setCurrentScreen] = useState<ActiveScreen>('HOME');
-  const [shopBusinessTab, setShopBusinessTab] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics'>('rent');
+
+  const navigateScreen = (screen: ActiveScreen) => {
+    if (profile.role === 'EMPLOYEE' && ['DEYNA_PAWNA', 'SAVINGS', 'BUDGET', 'ADMIN'].includes(screen)) {
+      setActiveNotification("⚠️ দুঃখিত, কর্মচারী মোডে এই ফিচারটি লক করা আছে।");
+      return;
+    }
+    setCurrentScreen(screen);
+  };
+  const [shopBusinessTab, setShopBusinessTab] = useState<'rent' | 'utility' | 'inventory' | 'buy_sell' | 'analytics' | 'pos' | 'due'>('rent');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(() => {
     try {
@@ -161,15 +174,56 @@ export default function PhoneEmulator({
     };
   }, []);
 
-  // AdMob integration states
+  // Auto-sync IndexedDB offline actions once online
+  useEffect(() => {
+    if (isOnline && userId) {
+      syncOfflineData(userId).catch(console.error);
+    }
+  }, [isOnline, userId]);
+
+  // Handle offline storage notification events
+  useEffect(() => {
+    const handleOfflineSaved = (e: Event) => {
+      const msg = (e as CustomEvent).detail?.message;
+      if (msg) setActiveNotification(msg);
+    };
+    const handleOfflineSynced = (e: Event) => {
+      const msg = (e as CustomEvent).detail?.message;
+      if (msg) {
+        setActiveNotification(msg);
+        // Soft audio tone on successful cloud sync
+        try {
+          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.frequency.setValueAtTime(880, audioCtx.currentTime); // High pitch A5
+          gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.2);
+        } catch {}
+      }
+    };
+
+    window.addEventListener('offline-data-saved', handleOfflineSaved);
+    window.addEventListener('offline-data-synced', handleOfflineSynced);
+
+    return () => {
+      window.removeEventListener('offline-data-saved', handleOfflineSaved);
+      window.removeEventListener('offline-data-synced', handleOfflineSynced);
+    };
+  }, []);
+
+  // AdMob integration states - Disabled per user request "এপের মধ্যে কোনো এড কোড বসাব না।"
   const [admobConfig, setAdmobConfig] = useState({
-    enabled: true,
-    appId: 'ca-app-pub-3940256099942544~3347511713',
-    bannerUnitId: 'ca-app-pub-3940256099942544/6300978111',
-    interstitialUnitId: 'ca-app-pub-3940256099942544/1033173712',
-    adInterval: 5,
-    houseAdImageUrl: 'https://img.freepik.com/free-vector/special-offer-modern-banner-template_23-2148231267.jpg',
-    houseAdRedirectUrl: 'https://play.google.com'
+    enabled: false,
+    appId: '',
+    bannerUnitId: '',
+    interstitialUnitId: '',
+    adInterval: 999999,
+    houseAdImageUrl: '',
+    houseAdRedirectUrl: ''
   });
   const [adClickCount, setAdClickCount] = useState(0);
   const [showInterstitial, setShowInterstitial] = useState(false);
@@ -181,13 +235,13 @@ export default function PhoneEmulator({
         if (snapshot.exists()) {
           const data = snapshot.data();
           setAdmobConfig({
-            enabled: data.enabled !== false,
-            appId: data.appId || 'ca-app-pub-3940256099942544~3347511713',
-            bannerUnitId: data.bannerUnitId || 'ca-app-pub-3940256099942544/6300978111',
-            interstitialUnitId: data.interstitialUnitId || 'ca-app-pub-3940256099942544/1033173712',
-            adInterval: data.adInterval !== undefined ? data.adInterval : 5,
-            houseAdImageUrl: data.houseAdImageUrl || 'https://img.freepik.com/free-vector/special-offer-modern-banner-template_23-2148231267.jpg',
-            houseAdRedirectUrl: data.houseAdRedirectUrl || 'https://play.google.com'
+            enabled: false, // Permanently disabled as requested
+            appId: '',
+            bannerUnitId: '',
+            interstitialUnitId: '',
+            adInterval: 999999,
+            houseAdImageUrl: '',
+            houseAdRedirectUrl: ''
           });
         }
       });
@@ -480,6 +534,7 @@ export default function PhoneEmulator({
         if (fetchedBanners.length > 0) {
           const newestBanner = fetchedBanners[0];
           setLastBannerId((prevId) => {
+            /* Disabled as requested by the user: "এপ শুরু করলে যে পপআপ আসে সেতা লাগবে না।"
             if (prevId && prevId !== newestBanner.id) {
               // Trigger popup instantly!
               setEntryPopupImage(newestBanner.imageUrl || "/src/assets/images/logo_1783070912486.jpg");
@@ -487,6 +542,7 @@ export default function PhoneEmulator({
               setEntryPopupSubtitle(newestBanner.subtitle);
               setShowEntryPopup(true);
             }
+            */
             return newestBanner.id;
           });
         }
@@ -502,6 +558,8 @@ export default function PhoneEmulator({
 
   // Show the entry announcement/notice popup exactly once per app session (works offline or online!)
   useEffect(() => {
+    // Disabled as requested by the user: "এপ শুরু করলে যে পপআপ আসে সেতা লাগবে না।"
+    /*
     if (!hasShownEntryPopup && banners.length > 0) {
       // Find the first banner that has an imageUrl
       const imageBanner = banners.find(b => b.imageUrl);
@@ -521,6 +579,7 @@ export default function PhoneEmulator({
       }, 1200);
       return () => clearTimeout(timer);
     }
+    */
   }, [banners, hasShownEntryPopup]);
 
   // Google Drive Integration Operations
@@ -638,11 +697,11 @@ export default function PhoneEmulator({
   const recentDebtors = debtors.filter(d => isLast24Hours(d.id));
   const recentBanks = banks.filter(b => isLast24Hours(b.id));
 
-  // Summary Metrics calculations (Last 24 Hours)
+  // Summary Metrics calculations (Last 24 Hours / Grand totals for balances)
   const summaryData: SummaryData = {
-    totalDeyna: recentDebtors.reduce((sum, d) => sum + d.deyna, 0),
-    totalPawna: recentDebtors.reduce((sum, d) => sum + d.pawna, 0),
-    totalSavings: recentBanks.reduce((sum, b) => sum + b.balance, 0),
+    totalDeyna: debtors.filter(d => (d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA')) === 'DEYNA').reduce((sum, d) => sum + d.deyna, 0),
+    totalPawna: debtors.filter(d => (d.contactType || (d.pawna > d.deyna ? 'PAWNA' : d.deyna > d.pawna ? 'DEYNA' : 'PAWNA')) === 'PAWNA').reduce((sum, d) => sum + d.pawna, 0),
+    totalSavings: banks.reduce((sum, b) => sum + b.balance, 0),
     cashIn: recentTransactions.filter(t => t.type === 'INCOME').reduce((sum, t) => sum + t.amount, 0),
     cashOut: recentTransactions.filter(t => t.type === 'EXPENSE').reduce((sum, t) => sum + t.amount, 0),
     totalBalance: recentTransactions.reduce((sum, t) => sum + (t.type === 'INCOME' ? t.amount : -t.amount), 0),
@@ -722,6 +781,18 @@ export default function PhoneEmulator({
     }
   };
 
+  const sendTransactionSMS = async (customerPhone: string, message: string) => {
+    if (!profile.isPremium || !profile.smsEnabled || !profile.smsApiKey) return;
+    
+    console.log(`[SMS Gateway: ${profile.smsGatewayType || 'GREENWEB'}] Sending SMS to ${customerPhone} via API Key: ${profile.smsApiKey}...`);
+    console.log(`SMS Content: "${message}"`);
+    
+    // Simulate real network delivery delay and trigger alert
+    setTimeout(() => {
+      setActiveNotification(`✉️ এসএমএস পাঠানো হয়েছে (${customerPhone}): "${message}"`);
+    }, 1500);
+  };
+
   const handleAddTransaction = async (desc: string, amount: number, type: 'INCOME' | 'EXPENSE', category: string, customDate?: string) => {
     const newTx: Transaction = {
       id: 'tx_' + Date.now(),
@@ -733,10 +804,15 @@ export default function PhoneEmulator({
     };
     setTransactions(prev => [newTx, ...prev]);
     if (userId) {
-      try {
-        await addTransactionDoc(userId, newTx);
-      } catch (err) {
-        console.error("Firestore sync error:", err);
+      if (!isOnline) {
+        await saveToOfflineQueue(userId, 'addTransaction', newTx);
+      } else {
+        try {
+          await addTransactionDoc(userId, newTx);
+        } catch (err) {
+          console.error("Firestore sync error, falling back to offline IndexedDB queue:", err);
+          await saveToOfflineQueue(userId, 'addTransaction', newTx);
+        }
       }
     }
   };
@@ -786,12 +862,25 @@ export default function PhoneEmulator({
       payments: initialPayments
     };
     setDebtors(prev => [...prev, newDebtor]);
+
     if (userId) {
-      try {
-        await addDebtorDoc(userId, newDebtor);
-      } catch (err) {
-        console.error("Firestore sync error:", err);
+      if (!isOnline) {
+        await saveToOfflineQueue(userId, 'addDebtor', newDebtor);
+      } else {
+        try {
+          await addDebtorDoc(userId, newDebtor);
+        } catch (err) {
+          console.error("Firestore sync error, falling back to offline IndexedDB queue:", err);
+          await saveToOfflineQueue(userId, 'addDebtor', newDebtor);
+        }
       }
+    }
+
+    // Trigger premium customer alert SMS if applicable
+    if (pawna > 0) {
+      sendTransactionSMS(phone, `আপনার নতুন বকেয়া ৳${pawna} টাকা যুক্ত হয়েছে। - ${profile.businessName || profile.name}`);
+    } else if (deyna > 0) {
+      sendTransactionSMS(phone, `আপনার অনুকূলে ৳${deyna} টাকা জমা করা হয়েছে। - ${profile.businessName || profile.name}`);
     }
   };
 
@@ -809,11 +898,24 @@ export default function PhoneEmulator({
   const handleUpdateDebtor = async (debtor: DebtorCreditor) => {
     setDebtors(prev => prev.map(d => d.id === debtor.id ? debtor : d));
     if (userId) {
-      try {
-        await updateDebtorDoc(userId, debtor);
-      } catch (err) {
-        console.error("Firestore sync error:", err);
+      if (!isOnline) {
+        await saveToOfflineQueue(userId, 'updateDebtor', debtor);
+      } else {
+        try {
+          await updateDebtorDoc(userId, debtor);
+        } catch (err) {
+          console.error("Firestore sync error, falling back to offline IndexedDB queue:", err);
+          await saveToOfflineQueue(userId, 'updateDebtor', debtor);
+        }
       }
+    }
+
+    // Trigger premium customer alert SMS for payment/due update
+    if (debtor.payments && debtor.payments.length > 0) {
+      const lastPayment = debtor.payments[debtor.payments.length - 1];
+      const changeWord = (lastPayment.isPayment || lastPayment.type === 'ADAY' || lastPayment.type === 'PORISHODH') ? 'জমা হয়েছে' : 'বকেয়া হয়েছে';
+      const smsMsg = `আপনার ৳${lastPayment.amount} টাকা ${changeWord} (${lastPayment.description})। বর্তমান বকেয়া: ৳${debtor.pawna} টাকা। - ${profile.businessName || profile.name}`;
+      sendTransactionSMS(debtor.phone, smsMsg);
     }
   };
 
@@ -942,7 +1044,16 @@ export default function PhoneEmulator({
     }
   };
 
-  const handleAddBuySellRecord = async (itemName: string, amount: number, type: 'BUY' | 'SELL', quantity: string, customDate?: string, costPrice?: number, profit?: number) => {
+  const handleAddBuySellRecord = async (
+    itemName: string,
+    amount: number,
+    type: 'BUY' | 'SELL',
+    quantity: string,
+    customDate?: string,
+    costPrice?: number,
+    profit?: number,
+    extraFields?: Partial<BuySellRecord>
+  ) => {
     const dateStr = customDate || new Date().toLocaleDateString('en-GB'); // DD/MM/YYYY
     const r: BuySellRecord = {
       id: 'bs_' + Date.now(),
@@ -953,10 +1064,20 @@ export default function PhoneEmulator({
       quantity,
       costPrice,
       profit,
+      ...extraFields
     };
     setBuySellRecords(prev => [r, ...prev]);
     if (userId) {
-      await addBuySellRecordDoc(userId, r).catch(console.error);
+      if (!isOnline) {
+        await saveToOfflineQueue(userId, 'addBuySellRecord', r);
+      } else {
+        try {
+          await addBuySellRecordDoc(userId, r);
+        } catch (err) {
+          console.error("Firestore sync error, falling back to offline IndexedDB queue:", err);
+          await saveToOfflineQueue(userId, 'addBuySellRecord', r);
+        }
+      }
     }
   };
 
@@ -1027,7 +1148,15 @@ export default function PhoneEmulator({
     }
   };
 
-  const handleAddInventory = async (name: string, quantity: number, unit: string, costPrice: number, sellPrice: number, dateAdded: string) => {
+  const handleAddInventory = async (
+    name: string,
+    quantity: number,
+    unit: string,
+    costPrice: number,
+    sellPrice: number,
+    dateAdded: string,
+    extraFields?: Partial<InventoryItem>
+  ) => {
     const newStock: InventoryItem = {
       id: 'inv_' + Date.now(),
       name,
@@ -1035,7 +1164,8 @@ export default function PhoneEmulator({
       unit,
       costPrice,
       sellPrice,
-      dateAdded
+      dateAdded,
+      ...extraFields
     };
     setInventoryItems(prev => [newStock, ...prev]);
     if (userId) {
@@ -1072,7 +1202,7 @@ export default function PhoneEmulator({
             profile={profile}
             summary={summaryData}
             banners={banners}
-            onNavigate={(screen) => setCurrentScreen(screen)}
+            onNavigate={(screen) => navigateScreen(screen)}
             onOpenDrawer={() => setIsDrawerOpen(true)}
             rentRecords={rentRecords}
             isOnline={isOnline}
@@ -1080,7 +1210,7 @@ export default function PhoneEmulator({
           />
         );
       case 'MARKET_CALC':
-        return <MarketCalculator onBack={() => setCurrentScreen('HOME')} />;
+        return <MarketCalculator onBack={() => navigateScreen('HOME')} />;
       case 'NOTEBOOK':
         return (
           <NotebookScreen 
@@ -1166,6 +1296,8 @@ export default function PhoneEmulator({
           <SettingsScreen 
             profile={profile}
             isAuthenticated={isAuthenticated}
+            onNavigate={(screen) => navigateScreen(screen)}
+            onAddNote={handleAddNote}
             onUpdateProfile={async (updates) => {
               const updatedProfile = { ...profile, ...updates };
               setProfile(updatedProfile);
@@ -1259,6 +1391,7 @@ export default function PhoneEmulator({
             onDeleteUtility={handleDeleteUtility}
             onAddInventory={handleAddInventory}
             onDeleteInventory={handleDeleteInventory}
+            onUpdateInventoryQty={handleUpdateInventoryQty}
             onAddBuySell={handleAddBuySellRecord}
             onDeleteBuySell={handleDeleteBuySellRecord}
             onBack={() => setCurrentScreen('HOME')}
@@ -1271,6 +1404,16 @@ export default function PhoneEmulator({
             isVip={isVip}
             onToggleVip={onToggleVip}
             onResetDatabase={() => setInternalResetTrigger(prev => prev + 1)}
+          />
+        );
+      case 'PRIVACY_POLICY':
+        return <PrivacyPolicyScreen onBack={() => navigateScreen('SETTINGS')} />;
+      case 'CUSTOMER_PORTAL':
+        return (
+          <CustomerPortalScreen 
+            onBack={() => navigateScreen('HOME')} 
+            shopOwnerId={userId || 'anonymous'}
+            shopProfile={profile}
           />
         );
       default:
@@ -1367,7 +1510,7 @@ export default function PhoneEmulator({
           <div className="bg-white border-t border-gray-100 px-6 py-4 flex justify-between items-center rounded-t-[32px] shadow-[0_-5px_15px_rgba(0,0,0,0.03)] shrink-0 z-20">
             {/* home tab */}
             <button 
-              onClick={() => { playClickSound(); setCurrentScreen('HOME'); }}
+              onClick={() => { playClickSound(); navigateScreen('HOME'); }}
               className={`flex flex-col items-center justify-center transition-all ${
                 currentScreen === 'HOME' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
               }`}
@@ -1378,7 +1521,7 @@ export default function PhoneEmulator({
 
             {/* transactions / buy sell tab */}
             <button 
-              onClick={() => { playClickSound(); setCurrentScreen('BUY_SELL'); }}
+              onClick={() => { playClickSound(); navigateScreen('BUY_SELL'); }}
               className={`flex flex-col items-center justify-center transition-all ${
                 currentScreen === 'BUY_SELL' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
               }`}
@@ -1389,7 +1532,7 @@ export default function PhoneEmulator({
 
             {/* income expense logs tab */}
             <button 
-              onClick={() => { playClickSound(); setCurrentScreen('INCOME_EXPENSE'); }}
+              onClick={() => { playClickSound(); navigateScreen('INCOME_EXPENSE'); }}
               className={`flex flex-col items-center justify-center transition-all ${
                 currentScreen === 'INCOME_EXPENSE' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
               }`}
@@ -1400,7 +1543,7 @@ export default function PhoneEmulator({
 
             {/* settings tab */}
             <button 
-              onClick={() => { playClickSound(); setCurrentScreen('SETTINGS'); }}
+              onClick={() => { playClickSound(); navigateScreen('SETTINGS'); }}
               className={`flex flex-col items-center justify-center transition-all ${
                 currentScreen === 'SETTINGS' ? 'text-primary-green font-bold scale-105' : 'text-gray-400 hover:text-slate-600'
               }`}
@@ -1411,65 +1554,7 @@ export default function PhoneEmulator({
           </div>
         )}
 
-        {/* AdMob Simulated Banner Ads (if isVip is false, user is logged in, AdMob is enabled, and isOnline is true) */}
-        {!isVip && isAuthenticated && admobConfig.enabled && isOnline && (
-          <div className="bg-slate-50 border-t border-slate-200 shrink-0 select-none relative group">
-            {/* Tiny developer tag showing Unit ID */}
-            <div className="absolute -top-3.5 left-2 bg-slate-800 text-[7px] text-slate-300 px-1 py-0.5 rounded font-mono z-50 opacity-0 group-hover:opacity-100 transition-opacity">
-              AdMob Banner: {admobConfig.bannerUnitId}
-            </div>
 
-            <a 
-              href={admobConfig.houseAdRedirectUrl} 
-              target="_blank" 
-              rel="noopener noreferrer"
-              onClick={() => playClickSound()}
-              className="flex items-center justify-between h-[46px] px-3 bg-[#e8f0fe] hover:bg-[#d0e1fd] border-b border-slate-200 relative transition-all overflow-hidden cursor-pointer"
-            >
-              {/* Ad badge */}
-              <div className="absolute top-0.5 left-0.5 bg-amber-500 text-white font-extrabold text-[7px] px-1 rounded-xs uppercase tracking-wide z-10 shadow-xs scale-90">
-                Ad
-              </div>
-
-              {admobConfig.houseAdImageUrl ? (
-                <div className="w-full h-full flex items-center justify-between">
-                  <div className="flex items-center gap-2 max-w-[70%]">
-                    <img 
-                      src={admobConfig.houseAdImageUrl} 
-                      alt="House Ad" 
-                      className="w-8 h-8 rounded-md object-cover border border-slate-250 shrink-0" 
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).style.display = 'none';
-                      }}
-                    />
-                    <div className="text-left leading-tight">
-                      <span className="font-extrabold text-slate-800 text-[10px] block truncate">স্পেশাল প্রমোশন অফার! 🌟</span>
-                      <span className="text-[8px] text-slate-500 block truncate">বিস্তারিত দেখতে এখানে ক্লিক করুন।</span>
-                    </div>
-                  </div>
-                  <span className="bg-[#1a73e8] hover:bg-[#1557b0] text-white text-[8.5px] font-black px-2 py-1 rounded-lg shadow-sm shrink-0 uppercase tracking-wide transition-colors">
-                    INSTALL
-                  </span>
-                </div>
-              ) : (
-                <div className="w-full h-full flex items-center justify-between">
-                  <div className="flex items-center gap-2 max-w-[70%]">
-                    <div className="w-8 h-8 bg-emerald-500 rounded-lg flex items-center justify-center font-black text-white text-[12px] shadow-sm shrink-0 font-sans border border-white/20">
-                      ল
-                    </div>
-                    <div className="text-left leading-tight">
-                      <span className="font-extrabold text-slate-800 text-[10.5px] block">লেনদেন ডায়েরী প্রো 💎</span>
-                      <span className="text-[8px] text-slate-500 block">বিজ্ঞাপন ছাড়া ও আনলিমিটেড ক্লাউড ব্যাকআপ পান!</span>
-                    </div>
-                  </div>
-                  <span className="bg-[#1a73e8] hover:bg-[#1557b0] text-white text-[8.5px] font-black px-2 py-1 rounded-lg shadow-sm shrink-0 uppercase tracking-wide transition-colors">
-                    UPGRADE
-                  </span>
-                </div>
-              )}
-            </a>
-          </div>
-        )}
 
         {/* Hamburger Drawer sidebar implementation */}
         {isDrawerOpen && (
@@ -1506,7 +1591,7 @@ export default function PhoneEmulator({
                 {/* Nav list options */}
                 <div className="p-3 space-y-1">
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('HOME'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('HOME'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <Home className="w-4 h-4 text-slate-400 group-hover:text-emerald-500" />
@@ -1514,7 +1599,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('PROFILE'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('PROFILE'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <User className="w-4 h-4 text-slate-400" />
@@ -1522,7 +1607,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('BUY_SELL'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('BUY_SELL'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <Landmark className="w-4 h-4 text-slate-400" />
@@ -1530,7 +1615,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('DEYNA_PAWNA'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('DEYNA_PAWNA'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <User className="w-4 h-4 text-slate-400" />
@@ -1538,7 +1623,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('SAVINGS'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('SAVINGS'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <PiggyBankIcon className="w-4 h-4 text-slate-400" />
@@ -1546,7 +1631,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('MARKET_CALC'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('MARKET_CALC'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <Calculator className="w-4 h-4 text-slate-400" />
@@ -1554,7 +1639,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('BUDGET'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('BUDGET'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <ChevronRight className="w-4 h-4 text-slate-450" />
@@ -1562,7 +1647,7 @@ export default function PhoneEmulator({
                   </button>
 
                   <button
-                    onClick={() => { playClickSound(); setCurrentScreen('SETTINGS'); setIsDrawerOpen(false); }}
+                    onClick={() => { playClickSound(); navigateScreen('SETTINGS'); setIsDrawerOpen(false); }}
                     className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                   >
                     <Info className="w-4 h-4 text-slate-400" />
@@ -1570,7 +1655,7 @@ export default function PhoneEmulator({
                   </button>
                   {profile.isAdmin && (
                     <button
-                      onClick={() => { playClickSound(); setCurrentScreen('ADMIN'); setIsDrawerOpen(false); }}
+                      onClick={() => { playClickSound(); navigateScreen('ADMIN'); setIsDrawerOpen(false); }}
                       className="w-full text-left p-2 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold rounded-lg transition-all flex items-center gap-2"
                     >
                       <ShieldAlert className="w-4 h-4 text-slate-400" />
@@ -1597,78 +1682,7 @@ export default function PhoneEmulator({
           </div>
         )}
 
-        {/* AdMob Simulated Interstitial Ad Overlay */}
-        {showInterstitial && (
-          <div className="absolute inset-0 bg-slate-950/98 z-[999999] flex flex-col justify-between p-4 animate-in fade-in duration-200 select-none">
-            {/* Top Bar */}
-            <div className="flex items-center justify-between text-slate-400 text-[9px] font-bold">
-              <div className="flex items-center gap-1 font-mono bg-slate-800/80 px-1.5 py-0.5 rounded text-slate-350">
-                <span>AdMob Interstitial</span>
-                <span className="text-[7px] text-slate-500">({admobConfig.interstitialUnitId})</span>
-              </div>
-              
-              {interstitialCountdown > 0 ? (
-                <div className="bg-slate-900/90 text-white px-2 py-1 rounded-full text-[8.5px] font-black flex items-center gap-1.5 border border-white/5 shadow-md">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  <span>বিজ্ঞাপনটি দেখুন: {interstitialCountdown} সেকেন্ড</span>
-                </div>
-              ) : (
-                <button 
-                  onClick={() => { playClickSound(); setShowInterstitial(false); }}
-                  className="bg-slate-900 hover:bg-slate-850 text-white p-1.5 rounded-full border border-white/10 shadow-lg active:scale-90 transition-all cursor-pointer flex items-center justify-center"
-                  title="Close Ad"
-                >
-                  <X className="w-4 h-4 text-white" />
-                </button>
-              )}
-            </div>
 
-            {/* Middle Main Creative Panel */}
-            <div className="flex-1 flex flex-col items-center justify-center my-6 space-y-5 text-center">
-              {/* Promo Badge */}
-              <div className="bg-[#1a73e8] text-white font-extrabold text-[8px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-sm scale-95">
-                Sponsored Test Ad
-              </div>
-
-              {/* Simulated App Icon */}
-              <div className="w-16 h-16 bg-gradient-to-tr from-emerald-500 to-emerald-400 rounded-2xl flex items-center justify-center font-black text-white text-[28px] shadow-xl border border-white/10">
-                ল
-              </div>
-
-              <div className="space-y-1.5 max-w-[85%]">
-                <h3 className="text-white font-black text-sm tracking-wide">লেনদেন ডায়েরী প্রো</h3>
-                <p className="text-[10px] text-slate-400 leading-relaxed">
-                  আপনার ব্যবসাকে সম্পূর্ণ নিরাপদ রাখতে ও আজীবনের জন্য বিজ্ঞাপন মুক্ত সেবা উপভোগ করতে এখনই প্রিমিয়াম সাবস্ক্রিপশন নিন।
-                </p>
-              </div>
-
-              {/* Stars rating */}
-              <div className="flex items-center gap-0.5 text-amber-400">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <span key={i} className="text-xs">★</span>
-                ))}
-                <span className="text-slate-400 text-[9px] font-bold ml-1">(৪.৯ রেটিং)</span>
-              </div>
-            </div>
-
-            {/* Bottom CTA Block */}
-            <div className="space-y-2.5">
-              <a
-                href={admobConfig.houseAdRedirectUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => { playClickSound(); setShowInterstitial(false); }}
-                className="w-full bg-[#1a73e8] hover:bg-[#1557b0] text-white font-black py-3 rounded-2xl text-[11px] flex items-center justify-center gap-1.5 shadow-lg shadow-blue-900/20 active:scale-95 transition-all cursor-pointer"
-              >
-                <span>বিস্তারিত দেখুন ও ডাউনলোড করুন</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </a>
-              <span className="text-[8px] text-slate-500 block text-center font-medium font-mono">
-                Google AdMob Test Creative Unit
-              </span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
